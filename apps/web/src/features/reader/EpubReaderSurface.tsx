@@ -15,7 +15,6 @@ import type {
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { resolveReaderStyle } from "@/lib/reader-themes";
-import { useUiStore } from "@/stores/ui-store";
 import {
   applyFoliateReaderLayout,
   applyFoliateReaderStyle,
@@ -155,6 +154,116 @@ async function extractAndUploadSearchIndex(book: BookItem, foliateBook: FoliateB
   }
 }
 
+export function ReaderPageSkeleton({
+  paperColor,
+  textColor,
+  isDark,
+}: {
+  paperColor: string;
+  textColor: string;
+  isDark: boolean;
+}) {
+  const titleOpacity = isDark ? 0.14 : 0.11;
+  const lineOpacity = isDark ? 0.095 : 0.075;
+
+  return (
+    <div
+      aria-busy="true"
+      aria-label="正在加载书籍内容"
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+      style={{ backgroundColor: paperColor }}
+    >
+      <div className="mx-auto flex h-full w-full max-w-[680px] flex-col px-7 pt-10 pb-10 sm:px-14 sm:pt-14">
+        <div className="animate-pulse space-y-8">
+          {/* Chapter heading skeleton */}
+          <div className="space-y-3">
+            <div
+              className="h-5 w-2/5 rounded-sm"
+              style={{ backgroundColor: textColor, opacity: titleOpacity }}
+            />
+            <div
+              className="h-3.5 w-1/4 rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+          </div>
+
+          {/* Paragraph 1 */}
+          <div className="space-y-3.5">
+            <div
+              className="ml-8 h-3.5 w-[calc(100%-2rem)] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-full rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-[96%] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-[92%] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-3/5 rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+          </div>
+
+          {/* Paragraph 2 */}
+          <div className="space-y-3.5">
+            <div
+              className="ml-8 h-3.5 w-[calc(94%-2rem)] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-full rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-[98%] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-[88%] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-[95%] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-1/2 rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+          </div>
+
+          {/* Paragraph 3 */}
+          <div className="space-y-3.5">
+            <div
+              className="ml-8 h-3.5 w-[calc(96%-2rem)] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-full rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-[91%] rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+            <div
+              className="h-3.5 w-2/3 rounded-sm"
+              style={{ backgroundColor: textColor, opacity: lineOpacity }}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const EpubReaderSurface = forwardRef<
   ReaderSurfaceHandle,
   {
@@ -207,7 +316,6 @@ export const EpubReaderSurface = forwardRef<
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const isCoveredByOpeningBook = useUiStore((s) => s.openingBook?.bookId === book.id);
   const [mobileSelectionHandles, setMobileSelectionHandles] =
     useState<MobileSelectionHandlesState | null>(null);
   const mobileSelectionRef = useRef<MobileSelectionController | null>(null);
@@ -610,12 +718,6 @@ export const EpubReaderSurface = forwardRef<
         if (!mounted) return;
         hydratedRef.current = true;
         setLoading(false);
-        // Wait 2 paint frames so foliate-view text is fully painted at opacity 1 before the final book leaf turns away
-        window.requestAnimationFrame(() => {
-          window.requestAnimationFrame(() => {
-            if (mounted) useUiStore.getState().markOpeningBookReady(book.id);
-          });
-        });
 
         syncedAnnotationsRef.current.clear();
         for (const h of highlightsRef.current) {
@@ -632,7 +734,6 @@ export const EpubReaderSurface = forwardRef<
         if (abortController.signal.aborted || !mounted) return;
         setError(err instanceof Error ? err.message : "EPUB 加载失败");
         setLoading(false);
-        useUiStore.getState().markOpeningBookReady(book.id);
       }
     };
 
@@ -715,8 +816,16 @@ export const EpubReaderSurface = forwardRef<
     >
       <div
         ref={hostRef}
-        className={`size-full ${isCoveredByOpeningBook ? "" : "transition-opacity duration-240 ease-out"} ${loading ? "opacity-0" : "opacity-100"}`}
+        className={`size-full transition-opacity duration-200 ease-out ${loading ? "opacity-0" : "opacity-100"}`}
       />
+
+      {loading && !error && (
+        <ReaderPageSkeleton
+          paperColor={resolvedStyle.paperColor}
+          textColor={resolvedStyle.textColor}
+          isDark={resolvedStyle.isDark}
+        />
+      )}
 
       {mobileSelectionHandles && (
         <MobileSelectionHandles

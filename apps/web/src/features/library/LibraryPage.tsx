@@ -1,8 +1,4 @@
-import {
-  DEFAULT_READER_PREFERENCES,
-  type BookItem,
-  type BookList,
-} from "@learning-center/shared";
+import type { BookItem, BookList } from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -58,12 +54,10 @@ import {
   queryKeys,
   useBookListsQuery,
   useBooksQuery,
-  usePreferencesQuery,
   useTrashBooksQuery,
 } from "@/hooks/useQueries";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
-import { resolveReaderStyle } from "@/lib/reader-themes";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
 
@@ -85,72 +79,14 @@ export function LibraryPage() {
   const { data: session } = authClient.useSession();
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const cycleTheme = useUiStore((s) => s.cycleTheme);
-  const setOpeningBook = useUiStore((s) => s.setOpeningBook);
-  const closingBookId = useUiStore((s) => s.closingBook?.bookId ?? null);
-  const prefsQuery = usePreferencesQuery();
-  const openNavTimerRef = useRef<number | null>(null);
 
-  // Pre-warm ReaderPage lazy bundle during idle time so mobile book-opening never stalls
+  // Pre-warm ReaderPage lazy bundle during idle time so opening books feels snappy
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void import("@/features/reader/ReaderPage");
     }, 900);
-    return () => {
-      window.clearTimeout(timer);
-      if (openNavTimerRef.current !== null) {
-        window.clearTimeout(openNavTimerRef.current);
-      }
-    };
+    return () => window.clearTimeout(timer);
   }, []);
-
-  const openBookWithFlip = (book: BookItem, containerEl: HTMLElement | null) => {
-    const coverEl = containerEl?.querySelector<HTMLElement>("[data-book-cover]") ?? containerEl;
-    const rawRect = coverEl?.getBoundingClientRect();
-    const fallbackW = Math.min(180, window.innerWidth * 0.42);
-    const fallbackH = fallbackW * 1.5;
-    const rect =
-      rawRect && rawRect.width > 0 && rawRect.height > 0
-        ? {
-            left: rawRect.left,
-            top: rawRect.top,
-            width: rawRect.width,
-            height: rawRect.height,
-          }
-        : {
-            left: (window.innerWidth - fallbackW) / 2,
-            top: (window.innerHeight - fallbackH) / 2,
-            width: fallbackW,
-            height: fallbackH,
-          };
-    const style = resolveReaderStyle(
-      prefsQuery.data?.readerPreferences ?? DEFAULT_READER_PREFERENCES,
-    );
-    setOpeningBook({
-      bookId: book.id,
-      title: book.title,
-      author: book.author,
-      coverSrc: book.coverDataUrl || book.coverUrl || undefined,
-      rect,
-      paperColor: style.paperColor,
-      textColor: style.textColor,
-      isDark: style.isDark,
-      startedAt: Date.now(),
-      ready: false,
-    });
-    // Let the GPU compositor kick off the 3D cover flip before React mounts ReaderPage on mobile
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) {
-      navigate(`/books/${book.id}`);
-      return;
-    }
-    if (openNavTimerRef.current !== null) {
-      window.clearTimeout(openNavTimerRef.current);
-    }
-    openNavTimerRef.current = window.setTimeout(() => {
-      openNavTimerRef.current = null;
-      navigate(`/books/${book.id}`);
-    }, 110);
-  };
 
   const handleSignOut = async () => {
     try {
@@ -773,14 +709,13 @@ export function LibraryPage() {
         {/* Quiet Continue-Reading Spotlight Strip */}
         {tab === "reading" && !search && continueBook && (
           <div
-            data-continue-book-id={continueBook.id}
-            onClick={(e) => openBookWithFlip(continueBook, e.currentTarget)}
+            onClick={() => navigate(`/books/${continueBook.id}`)}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                openBookWithFlip(continueBook, e.currentTarget);
+                navigate(`/books/${continueBook.id}`);
               }
             }}
             className="group mt-5 flex cursor-pointer items-center gap-4 border-b border-border/55 pb-5 transition-colors"
@@ -952,16 +887,15 @@ export function LibraryPage() {
               return (
                 <article
                   key={book.id}
-                  data-shelf-book-id={book.id}
-                  onClick={(e) => {
-                    if (tab !== "trash") openBookWithFlip(book, e.currentTarget);
+                  onClick={() => {
+                    if (tab !== "trash") navigate(`/books/${book.id}`);
                   }}
                   className={cn(
                     "group relative flex flex-col",
                     tab !== "trash" && "cursor-pointer",
                   )}
                 >
-                  <div className={cn("relative", closingBookId === book.id && "opacity-0")}>
+                  <div className="relative">
                     <BookCover
                       seed={book.id}
                       title={book.title}

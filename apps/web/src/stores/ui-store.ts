@@ -2,33 +2,6 @@ import type { ThemeMode } from "@learning-center/shared";
 import { create } from "zustand";
 
 export type ResolvedTheme = "light" | "dark";
-export interface BookOpeningTransition {
-  bookId: string;
-  title: string;
-  author: string;
-  coverSrc?: string;
-  rect: { left: number; top: number; width: number; height: number };
-  paperColor: string;
-  textColor: string;
-  isDark: boolean;
-  startedAt: number;
-  ready: boolean;
-}
-
-export interface BookSnapshot {
-  bookId: string;
-  title: string;
-  author: string;
-  coverSrc?: string;
-  paperColor: string;
-  textColor: string;
-  isDark: boolean;
-}
-
-export interface BookClosingTransition extends BookSnapshot {
-  startedAt: number;
-  alreadyOnShelf: boolean;
-}
 export type ReaderRightPanelTab =
   | "ai"
   | "highlights"
@@ -80,9 +53,6 @@ interface UiState {
   mobileDrawerOpen: boolean;
   mobileTocOpen: boolean;
   commandSearchOpen: boolean;
-  openingBook: BookOpeningTransition | null;
-  closingBook: BookClosingTransition | null;
-  activeBookSnapshot: BookSnapshot | null;
 
   setNavCollapsed: (collapsed: boolean) => void;
   toggleNavCollapsed: () => void;
@@ -96,10 +66,6 @@ interface UiState {
   setMobileDrawerOpen: (open: boolean) => void;
   setMobileTocOpen: (open: boolean) => void;
   setCommandSearchOpen: (open: boolean) => void;
-  setOpeningBook: (transition: BookOpeningTransition | null) => void;
-  markOpeningBookReady: (bookId: string) => void;
-  setClosingBook: (transition: BookClosingTransition | null) => void;
-  setActiveBookSnapshot: (snapshot: BookSnapshot | null) => void;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -113,9 +79,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   mobileDrawerOpen: false,
   mobileTocOpen: false,
   commandSearchOpen: false,
-  openingBook: null,
-  closingBook: null,
-  activeBookSnapshot: null,
 
   setNavCollapsed: (collapsed) => {
     try {
@@ -159,20 +122,4 @@ export const useUiStore = create<UiState>((set, get) => ({
   setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
   setMobileTocOpen: (open) => set({ mobileTocOpen: open }),
   setCommandSearchOpen: (open) => set({ commandSearchOpen: open }),
-  setOpeningBook: (openingBook) =>
-    set((s) => ({
-      openingBook,
-      closingBook: openingBook ? null : s.closingBook,
-    })),
-  markOpeningBookReady: (bookId) =>
-    set((s) => {
-      if (!s.openingBook || s.openingBook.bookId !== bookId || s.openingBook.ready) return s;
-      return { openingBook: { ...s.openingBook, ready: true } };
-    }),
-  setClosingBook: (closingBook) =>
-    set((s) => ({
-      closingBook,
-      openingBook: closingBook ? null : s.openingBook,
-    })),
-  setActiveBookSnapshot: (activeBookSnapshot) => set({ activeBookSnapshot }),
 }));
