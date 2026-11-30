@@ -12,7 +12,12 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "prompt",
-      includeAssets: ["favicon.ico", "app-icon.svg", "apple-touch-icon-180x180.png"],
+      includeAssets: [
+        "favicon.svg",
+        "favicon.ico",
+        "app-icon.svg",
+        "apple-touch-icon-180x180.png",
+      ],
       manifest: {
         id: "/",
         name: "学习中心 · 读书",
@@ -23,7 +28,7 @@ export default defineConfig({
         scope: "/",
         display: "standalone",
         orientation: "any",
-        theme_color: "#191919",
+        theme_color: "#ffffff",
         background_color: "#ffffff",
         icons: [
           { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
