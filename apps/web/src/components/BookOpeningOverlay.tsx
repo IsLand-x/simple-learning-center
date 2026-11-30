@@ -5,10 +5,10 @@ import { useUiStore } from "@/stores/ui-store";
 type Phase = "initial" | "opening" | "revealing";
 
 /**
- * Tactile 3D book-opening transition inspired by Apple Books:
- * expands smoothly from the clicked cover's exact viewport rect while swinging
- * the front hardcover open around its left spine, revealing the active reader
- * paper surface underneath before fading cleanly into ReaderPage.
+ * Pure GPU-composited 3D book-opening transition inspired by Apple Books:
+ * uses FLIP translate3d/scale (zero layout thrash on mobile) plus an inline
+ * perspective(1400px) rotateY cover swing around the left spine so it runs at
+ * 60fps across iOS Safari, Android Chrome, and Desktop browsers.
  */
 export function BookOpeningOverlay() {
   const openingBook = useUiStore((s) => s.openingBook);
@@ -24,7 +24,7 @@ export function BookOpeningOverlay() {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reducedMotion) {
       setPhase("revealing");
-      const done = window.setTimeout(() => setOpeningBook(null), 160);
+      const done = window.setTimeout(() => setOpeningBook(null), 180);
       return () => window.clearTimeout(done);
     }
 
@@ -38,11 +38,11 @@ export function BookOpeningOverlay() {
 
     const revealTimer = window.setTimeout(() => {
       setPhase("revealing");
-    }, 430);
+    }, 520);
 
     const clearTimer = window.setTimeout(() => {
       setOpeningBook(null);
-    }, 670);
+    }, 780);
 
     return () => {
       window.cancelAnimationFrame(frame1);
@@ -58,88 +58,92 @@ export function BookOpeningOverlay() {
   const isRevealing = phase === "revealing";
   const { rect, paperColor, isDark } = openingBook;
 
+  const vw = Math.max(1, window.innerWidth);
+  const vh = Math.max(1, window.innerHeight);
+  const scaleX = Math.max(0.05, rect.width / vw);
+  const scaleY = Math.max(0.05, rect.height / vh);
+
+  const stageTransform = isExpanded
+    ? "translate3d(0px, 0px, 0px) scale3d(1, 1, 1)"
+    : `translate3d(${rect.left}px, ${rect.top}px, 0px) scale3d(${scaleX}, ${scaleY}, 1)`;
+
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[70] overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-[70]"
       style={{
         opacity: isRevealing ? 0 : 1,
-        transition: "opacity 230ms ease-out",
+        transition: "opacity 250ms ease-out",
+        willChange: "opacity",
       }}
     >
-      {/* Subtle atmospheric backdrop scrim */}
+      {/* Atmospheric backdrop scrim */}
       <div
         className="absolute inset-0"
         style={{
-          backgroundColor: isDark ? "rgba(10, 10, 10, 0.52)" : "rgba(25, 22, 18, 0.24)",
+          backgroundColor: isDark ? "rgba(10, 10, 10, 0.54)" : "rgba(25, 22, 18, 0.24)",
           opacity: isExpanded ? 1 : 0,
-          transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+          transition: "opacity 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+          willChange: "opacity",
         }}
       />
 
-      {/* 3D Book Stage expanding smoothly from the clicked cover's rect to full screen */}
+      {/* GPU FLIP Stage: exact viewport size, scaled down to cover rect at frame 0 */}
       <div
         style={{
           position: "fixed",
-          left: isExpanded ? 0 : rect.left,
-          top: isExpanded ? 0 : rect.top,
-          width: isExpanded ? "100vw" : rect.width,
-          height: isExpanded ? "100dvh" : rect.height,
-          borderRadius: isExpanded ? 0 : "2px 6px 6px 2px",
-          perspective: "1800px",
-          perspectiveOrigin: "0% 50%",
-          boxShadow: isExpanded
-            ? "0 24px 64px -12px rgba(0,0,0,0.22)"
-            : "0 8px 24px -6px rgba(0,0,0,0.24)",
-          transition: [
-            "left 440ms cubic-bezier(0.22, 1, 0.36, 1)",
-            "top 440ms cubic-bezier(0.22, 1, 0.36, 1)",
-            "width 440ms cubic-bezier(0.22, 1, 0.36, 1)",
-            "height 440ms cubic-bezier(0.22, 1, 0.36, 1)",
-            "border-radius 440ms cubic-bezier(0.22, 1, 0.36, 1)",
-          ].join(", "),
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: stageTransform,
+          transition: "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)",
+          willChange: "transform",
         }}
       >
-        {/* Inside Paper Page revealed as the hardcover swings open */}
+        {/* Inside Paper Page revealed beneath the swinging hardcover */}
         <div
-          className="absolute inset-0 overflow-hidden"
+          className="absolute inset-0"
           style={{
             backgroundColor: paperColor,
-            borderRadius: "inherit",
+            boxShadow: isExpanded
+              ? "0 20px 60px rgba(0,0,0,0.18)"
+              : "0 14px 36px rgba(0,0,0,0.28)",
           }}
         >
-          {/* Soft spine shadow cast by the opening front cover */}
+          {/* Soft spine cast shadow fading out as the cover swings open */}
           <div
-            className="absolute inset-y-0 left-0 w-24"
+            className="absolute inset-y-0 left-0 w-28"
             style={{
               background: isDark
-                ? "linear-gradient(to right, rgba(0,0,0,0.45), transparent)"
-                : "linear-gradient(to right, rgba(35,28,18,0.16), transparent)",
-              opacity: isExpanded ? 0 : 0.85,
-              transition: "opacity 420ms ease-out",
+                ? "linear-gradient(to right, rgba(0,0,0,0.5), transparent)"
+                : "linear-gradient(to right, rgba(35,28,18,0.18), transparent)",
+              opacity: isExpanded ? 0 : 0.9,
+              transition: "opacity 480ms ease-out",
+              willChange: "opacity",
             }}
           />
         </div>
 
-        {/* Swinging 3D Front Hardcover Leaf hinged along the left spine */}
+        {/* Swinging 3D Front Hardcover Leaf (inline perspective prevents mobile flattening) */}
         <div
           style={{
             position: "absolute",
             inset: 0,
             transformOrigin: "left center",
             transformStyle: "preserve-3d",
-            transform: isExpanded ? "rotateY(-148deg)" : "rotateY(0deg)",
-            transition: "transform 460ms cubic-bezier(0.24, 0.88, 0.28, 1)",
-            borderRadius: "inherit",
+            WebkitTransformStyle: "preserve-3d",
+            transform: isExpanded
+              ? "perspective(1400px) rotateY(-145deg)"
+              : "perspective(1400px) rotateY(0deg)",
+            transition: "transform 540ms cubic-bezier(0.22, 0.9, 0.28, 1)",
+            willChange: "transform",
           }}
         >
           {/* Outer Front Cover Face */}
           <div
-            className="absolute inset-0 overflow-hidden"
+            className="absolute inset-0"
             style={{
               backfaceVisibility: "hidden",
               WebkitBackfaceVisibility: "hidden",
-              borderRadius: "inherit",
             }}
           >
             <BookCover
@@ -147,21 +151,21 @@ export function BookOpeningOverlay() {
               title={openingBook.title}
               author={openingBook.author}
               coverSrc={openingBook.coverSrc}
-              className="size-full aspect-auto"
+              className="size-full aspect-auto rounded-none shadow-none"
             />
-            {/* Dynamic lighting glaze across the cover as it pivots away from the light */}
+            {/* Dynamic pivoting light glaze across the cover */}
             <div
               className="absolute inset-0"
               style={{
                 background:
-                  "linear-gradient(105deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.22) 100%)",
+                  "linear-gradient(105deg, rgba(255,255,255,0.14) 0%, rgba(0,0,0,0) 44%, rgba(0,0,0,0.26) 100%)",
                 opacity: isExpanded ? 1 : 0,
-                transition: "opacity 360ms ease-out",
+                transition: "opacity 420ms ease-out",
               }}
             />
           </div>
 
-          {/* Inner Endpaper Back Face (visible once cover flips past 90 degrees) */}
+          {/* Inner Endpaper Back Face (visible past 90 degrees of flip) */}
           <div
             className="absolute inset-0"
             style={{
@@ -169,10 +173,9 @@ export function BookOpeningOverlay() {
               backfaceVisibility: "hidden",
               WebkitBackfaceVisibility: "hidden",
               backgroundColor: paperColor,
-              borderRadius: "inherit",
               boxShadow: isDark
-                ? "inset -18px 0 32px rgba(0,0,0,0.4)"
-                : "inset -18px 0 28px rgba(35,28,18,0.12)",
+                ? "inset -22px 0 36px rgba(0,0,0,0.45)"
+                : "inset -22px 0 32px rgba(35,28,18,0.14)",
             }}
           />
         </div>

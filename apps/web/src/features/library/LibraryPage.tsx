@@ -87,6 +87,20 @@ export function LibraryPage() {
   const cycleTheme = useUiStore((s) => s.cycleTheme);
   const setOpeningBook = useUiStore((s) => s.setOpeningBook);
   const prefsQuery = usePreferencesQuery();
+  const openNavTimerRef = useRef<number | null>(null);
+
+  // Pre-warm ReaderPage lazy bundle during idle time so mobile book-opening never stalls
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import("@/features/reader/ReaderPage");
+    }, 900);
+    return () => {
+      window.clearTimeout(timer);
+      if (openNavTimerRef.current !== null) {
+        window.clearTimeout(openNavTimerRef.current);
+      }
+    };
+  }, []);
 
   const openBookWithFlip = (book: BookItem, containerEl: HTMLElement | null) => {
     const coverEl = containerEl?.querySelector<HTMLElement>("[data-book-cover]") ?? containerEl;
@@ -121,7 +135,19 @@ export function LibraryPage() {
       isDark: style.isDark,
       startedAt: Date.now(),
     });
-    navigate(`/books/${book.id}`);
+    // Let the GPU compositor kick off the 3D cover flip before React mounts ReaderPage on mobile
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      navigate(`/books/${book.id}`);
+      return;
+    }
+    if (openNavTimerRef.current !== null) {
+      window.clearTimeout(openNavTimerRef.current);
+    }
+    openNavTimerRef.current = window.setTimeout(() => {
+      openNavTimerRef.current = null;
+      navigate(`/books/${book.id}`);
+    }, 110);
   };
 
   const handleSignOut = async () => {
