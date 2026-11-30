@@ -38,11 +38,11 @@ export function BookOpeningOverlay() {
 
     const revealTimer = window.setTimeout(() => {
       setPhase("revealing");
-    }, 520);
+    }, 720);
 
     const clearTimer = window.setTimeout(() => {
       setOpeningBook(null);
-    }, 780);
+    }, 1060);
 
     return () => {
       window.cancelAnimationFrame(frame1);
@@ -73,7 +73,7 @@ export function BookOpeningOverlay() {
       className="pointer-events-none fixed inset-0 z-[70]"
       style={{
         opacity: isRevealing ? 0 : 1,
-        transition: "opacity 250ms ease-out",
+        transition: "opacity 320ms ease-out",
         willChange: "opacity",
       }}
     >
@@ -83,7 +83,7 @@ export function BookOpeningOverlay() {
         style={{
           backgroundColor: isDark ? "rgba(10, 10, 10, 0.54)" : "rgba(25, 22, 18, 0.24)",
           opacity: isExpanded ? 1 : 0,
-          transition: "opacity 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+          transition: "opacity 560ms cubic-bezier(0.22, 1, 0.36, 1)",
           willChange: "opacity",
         }}
       />
@@ -95,7 +95,7 @@ export function BookOpeningOverlay() {
           inset: 0,
           transformOrigin: "0 0",
           transform: stageTransform,
-          transition: "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)",
+          transition: "transform 700ms cubic-bezier(0.22, 1, 0.36, 1)",
           willChange: "transform",
         }}
       >
@@ -117,7 +117,7 @@ export function BookOpeningOverlay() {
                 ? "linear-gradient(to right, rgba(0,0,0,0.5), transparent)"
                 : "linear-gradient(to right, rgba(35,28,18,0.18), transparent)",
               opacity: isExpanded ? 0 : 0.9,
-              transition: "opacity 480ms ease-out",
+              transition: "opacity 640ms ease-out",
               willChange: "opacity",
             }}
           />
@@ -132,9 +132,9 @@ export function BookOpeningOverlay() {
             transformStyle: "preserve-3d",
             WebkitTransformStyle: "preserve-3d",
             transform: isExpanded
-              ? "perspective(1400px) rotateY(-145deg)"
+              ? "perspective(1400px) rotateY(-152deg)"
               : "perspective(1400px) rotateY(0deg)",
-            transition: "transform 540ms cubic-bezier(0.22, 0.9, 0.28, 1)",
+            transition: "transform 760ms cubic-bezier(0.22, 0.88, 0.28, 1)",
             willChange: "transform",
           }}
         >
@@ -160,7 +160,7 @@ export function BookOpeningOverlay() {
                 background:
                   "linear-gradient(105deg, rgba(255,255,255,0.14) 0%, rgba(0,0,0,0) 44%, rgba(0,0,0,0.26) 100%)",
                 opacity: isExpanded ? 1 : 0,
-                transition: "opacity 420ms ease-out",
+                transition: "opacity 560ms ease-out",
               }}
             />
           </div>

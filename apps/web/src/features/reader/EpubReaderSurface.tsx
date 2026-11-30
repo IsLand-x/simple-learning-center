@@ -12,7 +12,6 @@ import type {
   FoliateTocItem,
   View as FoliateView,
 } from "foliate-js/view.js";
-import { Loader2 } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { resolveReaderStyle } from "@/lib/reader-themes";
@@ -707,7 +706,7 @@ export const EpubReaderSurface = forwardRef<
     >
       <div
         ref={hostRef}
-        className={`size-full transition-opacity duration-300 ease-out ${loading ? "opacity-0" : "opacity-100"}`}
+        className={`size-full transition-opacity duration-320 ease-out ${loading ? "opacity-0" : "opacity-100"}`}
       />
 
       {mobileSelectionHandles && (
@@ -716,17 +715,6 @@ export const EpubReaderSurface = forwardRef<
           controllerRef={mobileSelectionRef}
         />
       )}
-
-      <div
-        className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 text-[13px] transition-opacity duration-240 ease-out ${loading ? "opacity-100" : "opacity-0"}`}
-        style={{
-          backgroundColor: resolvedStyle.paperColor,
-          color: resolvedStyle.mutedTextColor,
-        }}
-      >
-        <Loader2 className="size-4 animate-spin opacity-70" />
-        <span className="font-editorial-serif">正在翻开《{book.title}》…</span>
-      </div>
 
       {error && (
         <div

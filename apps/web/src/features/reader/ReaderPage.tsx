@@ -34,7 +34,6 @@ import { MarkdownContent } from "@/components/MarkdownContent";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useHistoryDismiss } from "@/hooks/useHistoryDismiss";
 import { usePresence, useValuePresence } from "@/hooks/usePresence";
@@ -759,13 +758,10 @@ export function ReaderPage() {
 
   if (bookQuery.isLoading) {
     return (
-      <div className="flex h-full items-center justify-center bg-background p-8">
-        <div className="w-60 space-y-3">
-          <Skeleton className="h-5 w-3/4" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-2/3" />
-        </div>
-      </div>
+      <div
+        className="h-full w-full"
+        style={{ backgroundColor: resolvedStyle.paperColor }}
+      />
     );
   }
 
