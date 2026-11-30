@@ -378,76 +378,140 @@
   animation: editorial-fade 180ms ease-out both;
 }
 
-/* 3D GPU-composited book-opening inner page turn animations */
-@keyframes book-leaf-flip-quick {
+/* 3D GPU-composited organic book-opening & overlapping page-turn animations
+   With perspective(240vw), a left-anchored fullscreen leaf's right edge
+   crosses the left edge of the viewport at atan(4.8) ≈ 78.2deg on every
+   device width. Keeping the curve inside 0deg -> -84deg ensures 100% of the
+   velvet deceleration and 3D depth happen visibly on screen. */
+@keyframes book-leaf-flow {
   0% {
-    transform: perspective(1500px) rotateY(0deg);
-  }
-  100% {
-    transform: perspective(1500px) rotateY(-156deg);
-  }
-}
-
-@keyframes book-leaf-flip-final {
-  0% {
-    transform: perspective(1650px) rotateY(0deg);
+    transform: perspective(240vw) rotateY(0deg) skewY(0deg);
     opacity: 1;
   }
-  86% {
+  16% {
+    transform: perspective(240vw) rotateY(-10deg) skewY(-0.75deg);
     opacity: 1;
   }
+  52% {
+    transform: perspective(240vw) rotateY(-44deg) skewY(-1.25deg);
+    opacity: 1;
+  }
+  84% {
+    transform: perspective(240vw) rotateY(-74deg) skewY(-0.35deg);
+    opacity: 0.94;
+  }
   100% {
-    transform: perspective(1650px) rotateY(-164deg);
+    transform: perspective(240vw) rotateY(-84deg) skewY(0deg);
     opacity: 0;
   }
 }
 
-@keyframes book-leaf-glaze {
+@keyframes book-leaf-final-slow {
   0% {
-    opacity: 0;
+    transform: perspective(240vw) rotateY(0deg) skewY(0deg);
+    opacity: 1;
   }
-  38% {
-    opacity: 0.9;
+  16% {
+    transform: perspective(240vw) rotateY(-6deg) skewY(-0.55deg);
+    opacity: 1;
+  }
+  46% {
+    transform: perspective(240vw) rotateY(-33deg) skewY(-1.15deg);
+    opacity: 1;
+  }
+  76% {
+    transform: perspective(240vw) rotateY(-64deg) skewY(-0.55deg);
+    opacity: 1;
+  }
+  92% {
+    transform: perspective(240vw) rotateY(-77deg) skewY(-0.15deg);
+    opacity: 0.78;
   }
   100% {
-    opacity: 0.25;
+    transform: perspective(240vw) rotateY(-84deg) skewY(0deg);
+    opacity: 0;
   }
 }
 
-@keyframes book-spine-shadow-pass {
+@keyframes book-leaf-sheen-sweep {
   0% {
-    opacity: 0.55;
+    transform: translate3d(52%, 0, 0);
+    opacity: 0;
   }
-  35% {
+  22% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(-58%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes book-leaf-shade-curve {
+  0% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.45;
+  }
+  85% {
     opacity: 0.95;
   }
   100% {
+    opacity: 1;
+  }
+}
+
+@keyframes book-cast-shadow-sweep {
+  0% {
+    transform: translate3d(18%, 0, 0) scaleX(1.1);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.88;
+  }
+  65% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(-102%, 0, 0) scaleX(0.45);
     opacity: 0;
   }
 }
 
-.animate-book-leaf-quick {
-  animation: book-leaf-flip-quick 520ms cubic-bezier(0.32, 0.08, 0.24, 1) forwards;
+.animate-book-leaf-flow {
+  animation: book-leaf-flow 820ms cubic-bezier(0.36, 0.06, 0.24, 1) forwards;
 }
 
 .animate-book-leaf-final {
-  animation: book-leaf-flip-final 1050ms cubic-bezier(0.22, 0.78, 0.22, 1) forwards;
+  animation: book-leaf-final-slow 1280ms cubic-bezier(0.24, 0.08, 0.18, 1) forwards;
 }
 
-.animate-book-leaf-glaze-quick {
-  animation: book-leaf-glaze 520ms ease-out forwards;
+.animate-book-sheen-flow {
+  animation: book-leaf-sheen-sweep 820ms cubic-bezier(0.34, 0.06, 0.24, 1) forwards;
 }
 
-.animate-book-leaf-glaze-final {
-  animation: book-leaf-glaze 1050ms ease-out forwards;
+.animate-book-sheen-final {
+  animation: book-leaf-sheen-sweep 1280ms cubic-bezier(0.24, 0.08, 0.18, 1) forwards;
 }
 
-.animate-book-spine-shadow-quick {
-  animation: book-spine-shadow-pass 520ms ease-out forwards;
+.animate-book-shade-flow {
+  animation: book-leaf-shade-curve 820ms ease-in forwards;
 }
 
-.animate-book-spine-shadow-final {
-  animation: book-spine-shadow-pass 1050ms ease-out forwards;
+.animate-book-shade-final {
+  animation: book-leaf-shade-curve 1280ms ease-in forwards;
+}
+
+.animate-book-shadow-flow {
+  animation: book-cast-shadow-sweep 820ms cubic-bezier(0.36, 0.06, 0.24, 1) forwards;
+}
+
+.animate-book-shadow-final {
+  animation: book-cast-shadow-sweep 1280ms cubic-bezier(0.24, 0.08, 0.18, 1) forwards;
 }
 
 /* Tactile minimalist progress scrubber */
