@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Background,
   Controls,
+  Position,
   ReactFlow,
   type Edge,
   type Node,
@@ -38,27 +39,67 @@ function flattenTocItems(items: TocItem[], depth = 0): Array<{ id: string; label
   return out;
 }
 
-function buildDagreGraph(mindMap: ChapterMindMap): { nodes: Node[]; edges: Edge[] } {
+function estimateNodeSize(title: string, isRoot: boolean): { width: number; height: number } {
+  const width = isRoot ? 228 : 224;
+  // Approximate CJK/Latin visual character count per line inside 200px inner box
+  let units = 0;
+  for (const ch of title) {
+    units += ch.charCodeAt(0) > 255 ? 1 : 0.56;
+  }
+  const charsPerLine = isRoot ? 13 : 14;
+  const lines = Math.max(1, Math.ceil(units / charsPerLine));
+  const height = Math.max(42, 20 + lines * 19);
+  return { width, height };
+}
+
+function buildDagreGraph(
+  mindMap: ChapterMindMap,
+  selectedNodeId?: string | null,
+): { nodes: Node[]; edges: Edge[] } {
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({ rankdir: "LR", ranksep: 64, nodesep: 24 });
+  g.setGraph({ rankdir: "LR", ranksep: 68, nodesep: 20, marginx: 24, marginy: 24 });
 
+  const parentMap = new Map<string, string | null>();
+  const hasChildren = new Set<string>();
   for (const n of mindMap.nodes) {
-    g.setNode(n.id, { width: 212, height: 52 });
+    parentMap.set(n.id, n.parentId);
+    if (n.parentId) hasChildren.add(n.parentId);
   }
+
+  const getDepth = (id: string): number => {
+    let d = 0;
+    let cur = parentMap.get(id) ?? null;
+    const seen = new Set<string>([id]);
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      d += 1;
+      cur = parentMap.get(cur) ?? null;
+    }
+    return d;
+  };
+
+  const sizeMap = new Map<string, { width: number; height: number }>();
+  for (const n of mindMap.nodes) {
+    const size = estimateNodeSize(n.title, n.parentId === null);
+    sizeMap.set(n.id, size);
+    g.setNode(n.id, size);
+  }
+
   const edges: Edge[] = [];
   for (const n of mindMap.nodes) {
     if (n.parentId) {
       g.setEdge(n.parentId, n.id);
+      const isPrimaryBranch = parentMap.get(n.parentId) === null;
       edges.push({
         id: `${n.parentId}->${n.id}`,
         source: n.parentId,
         target: n.id,
-        type: "smoothstep",
+        type: "default",
         style: {
-          stroke: "var(--muted-foreground)",
-          strokeOpacity: 0.42,
-          strokeWidth: 1.4,
+          stroke: isPrimaryBranch ? "var(--editorial-amber)" : "var(--muted-foreground)",
+          strokeOpacity: isPrimaryBranch ? 0.52 : 0.36,
+          strokeWidth: isPrimaryBranch ? 1.75 : 1.35,
         },
       });
     }
@@ -67,24 +108,58 @@ function buildDagreGraph(mindMap: ChapterMindMap): { nodes: Node[]; edges: Edge[
 
   const nodes: Node[] = mindMap.nodes.map((n) => {
     const pos = g.node(n.id);
-    const isRoot = n.parentId === null;
+    const size = sizeMap.get(n.id) ?? { width: 224, height: 48 };
+    const depth = getDepth(n.id);
+    const isRoot = depth === 0;
+    const isBranch = depth === 1;
+    const isSelected = selectedNodeId === n.id;
+    const isLeaf = !hasChildren.has(n.id);
+
     return {
       id: n.id,
-      position: { x: (pos?.x ?? 0) - 106, y: (pos?.y ?? 0) - 26 },
+      type: isRoot ? "input" : isLeaf ? "output" : "default",
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
+      position: { x: (pos?.x ?? 0) - size.width / 2, y: (pos?.y ?? 0) - size.height / 2 },
       data: { label: n.title, raw: n },
       style: {
-        width: 212,
-        fontSize: "12.5px",
-        lineHeight: 1.4,
-        fontWeight: isRoot ? 500 : 400,
-        padding: "8px 12px",
-        borderRadius: "10px",
-        border: isRoot ? "1px solid var(--foreground)" : "1px solid var(--border)",
+        width: size.width,
+        fontSize: isRoot ? "13px" : "12.5px",
+        lineHeight: 1.45,
+        textAlign: isRoot ? "center" : "left",
+        fontWeight: isRoot ? 600 : isBranch ? 500 : 400,
+        padding: isRoot ? "10px 14px" : "8px 12px",
+        borderRadius: isRoot ? "11px" : "9px",
+        borderTop: isRoot
+          ? "1px solid var(--foreground)"
+          : isSelected
+            ? "1.5px solid var(--editorial-amber)"
+            : "1px solid var(--border)",
+        borderRight: isRoot
+          ? "1px solid var(--foreground)"
+          : isSelected
+            ? "1.5px solid var(--editorial-amber)"
+            : "1px solid var(--border)",
+        borderBottom: isRoot
+          ? "1px solid var(--foreground)"
+          : isSelected
+            ? "1.5px solid var(--editorial-amber)"
+            : "1px solid var(--border)",
+        borderLeft: isRoot
+          ? "1px solid var(--foreground)"
+          : isSelected
+            ? "1.5px solid var(--editorial-amber)"
+            : isBranch
+              ? "3px solid var(--editorial-amber)"
+              : "1px solid var(--border)",
         background: isRoot ? "var(--foreground)" : "var(--card)",
         color: isRoot ? "var(--background)" : "var(--foreground)",
         boxShadow: isRoot
-          ? "0 6px 16px -6px rgba(0, 0, 0, 0.22)"
-          : "0 1px 2px rgba(0, 0, 0, 0.04)",
+          ? "0 6px 18px -6px rgba(0, 0, 0, 0.24)"
+          : isSelected
+            ? "0 0 0 3px color-mix(in oklch, var(--editorial-amber) 16%, transparent)"
+            : "0 1px 2px rgba(0, 0, 0, 0.04)",
+        cursor: "pointer",
       },
     };
   });
@@ -127,8 +202,8 @@ export function MindMapPanel({
   const mindMaps = mindMapsQuery.data ?? [];
   const activeMindMap = mindMaps.find((m) => m.chapterId === chapterId) ?? mindMaps[0] ?? null;
   const graph = useMemo(
-    () => (activeMindMap ? buildDagreGraph(activeMindMap) : null),
-    [activeMindMap],
+    () => (activeMindMap ? buildDagreGraph(activeMindMap, selectedNode?.id) : null),
+    [activeMindMap, selectedNode?.id],
   );
 
   const deleteMutation = useMutation({
@@ -253,12 +328,19 @@ export function MindMapPanel({
         </div>
       )}
 
-      <div className="relative min-h-0 flex-1">
+      <div className="mindmap-flow relative min-h-0 flex-1">
         {graph ? (
           <ReactFlow
+            key={activeMindMap?.id}
             nodes={graph.nodes}
             edges={graph.edges}
             fitView
+            fitViewOptions={{ padding: 0.2 }}
+            minZoom={0.25}
+            maxZoom={1.8}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            proOptions={{ hideAttribution: true }}
             onNodeClick={(_, node) => {
               const raw = (node.data as { raw?: MindMapNode }).raw;
               setSelectedNode(raw ?? null);
@@ -316,12 +398,19 @@ export function MindMapPanel({
           <DialogTitle className="font-editorial-serif">
             {activeMindMap?.chapterTitle || "章节思维导图"}
           </DialogTitle>
-          <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-border/70">
+          <div className="mindmap-flow relative min-h-0 flex-1 overflow-hidden rounded-lg border border-border/70">
             {graph && (
               <ReactFlow
+                key={`fs-${activeMindMap?.id}`}
                 nodes={graph.nodes}
                 edges={graph.edges}
                 fitView
+                fitViewOptions={{ padding: 0.16 }}
+                minZoom={0.25}
+                maxZoom={2}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                proOptions={{ hideAttribution: true }}
                 onNodeClick={(_, node) => {
                   const raw = (node.data as { raw?: MindMapNode }).raw;
                   if (raw?.sources?.[0]) {

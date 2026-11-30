@@ -615,6 +615,110 @@
   animation: book-close-shadow-sweep 460ms cubic-bezier(0.22, 0.76, 0.24, 1) forwards;
 }
 
+/* Desktop wide-screen 180deg center-spine hardcover spread animations */
+@keyframes desk-spread-cover-open {
+  0% {
+    transform: rotateY(0deg);
+    z-index: 540;
+  }
+  49% {
+    z-index: 540;
+  }
+  50% {
+    z-index: 15;
+  }
+  100% {
+    transform: rotateY(-180deg);
+    z-index: 15;
+  }
+}
+
+@keyframes desk-spread-leaf-flow {
+  0% {
+    transform: rotateY(0deg);
+    z-index: var(--leaf-z-right, 520);
+  }
+  49% {
+    z-index: var(--leaf-z-right, 520);
+  }
+  50% {
+    z-index: var(--leaf-z-left, 460);
+  }
+  100% {
+    transform: rotateY(-180deg);
+    z-index: var(--leaf-z-left, 460);
+  }
+}
+
+@keyframes desk-spread-leaf-close {
+  0% {
+    transform: rotateY(-180deg);
+    z-index: 460;
+  }
+  49% {
+    z-index: 460;
+  }
+  50% {
+    z-index: 510;
+  }
+  100% {
+    transform: rotateY(0deg);
+    z-index: 510;
+  }
+}
+
+@keyframes desk-spread-cover-close {
+  0% {
+    transform: rotateY(-180deg);
+    z-index: 15;
+  }
+  49% {
+    z-index: 15;
+  }
+  50% {
+    z-index: 540;
+  }
+  100% {
+    transform: rotateY(0deg);
+    z-index: 540;
+  }
+}
+
+.animate-desk-cover-open {
+  animation: desk-spread-cover-open 760ms cubic-bezier(0.26, 0.08, 0.22, 1) 140ms both;
+}
+
+.animate-desk-leaf-flow {
+  animation: desk-spread-leaf-flow 740ms cubic-bezier(0.36, 0.06, 0.24, 1) both;
+}
+
+.animate-desk-leaf-final {
+  animation: desk-spread-leaf-flow 1020ms cubic-bezier(0.24, 0.08, 0.18, 1) both;
+}
+
+.animate-desk-leaf-close {
+  animation: desk-spread-leaf-close 420ms cubic-bezier(0.26, 0.08, 0.22, 1) both;
+}
+
+.animate-desk-cover-close {
+  animation: desk-spread-cover-close 540ms cubic-bezier(0.24, 0.08, 0.20, 1) 110ms both;
+}
+
+.animate-desk-cover-close-fast {
+  animation: desk-spread-cover-close 440ms cubic-bezier(0.24, 0.08, 0.20, 1) both;
+}
+
+/* Clean mind-map node handles so LR bezier branches emerge smoothly from card edges */
+.mindmap-flow .react-flow__handle {
+  width: 4px;
+  height: 4px;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0;
+  border: 0;
+  pointer-events: none;
+}
+
 /* Tactile minimalist progress scrubber */
 .reader-scrubber {
   -webkit-appearance: none;
