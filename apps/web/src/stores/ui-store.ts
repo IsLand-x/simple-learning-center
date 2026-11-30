@@ -2,6 +2,17 @@ import type { ThemeMode } from "@learning-center/shared";
 import { create } from "zustand";
 
 export type ResolvedTheme = "light" | "dark";
+export interface BookOpeningTransition {
+  bookId: string;
+  title: string;
+  author: string;
+  coverSrc?: string;
+  rect: { left: number; top: number; width: number; height: number };
+  paperColor: string;
+  textColor: string;
+  isDark: boolean;
+  startedAt: number;
+}
 export type ReaderRightPanelTab =
   | "ai"
   | "highlights"
@@ -53,6 +64,7 @@ interface UiState {
   mobileDrawerOpen: boolean;
   mobileTocOpen: boolean;
   commandSearchOpen: boolean;
+  openingBook: BookOpeningTransition | null;
 
   setNavCollapsed: (collapsed: boolean) => void;
   toggleNavCollapsed: () => void;
@@ -66,6 +78,7 @@ interface UiState {
   setMobileDrawerOpen: (open: boolean) => void;
   setMobileTocOpen: (open: boolean) => void;
   setCommandSearchOpen: (open: boolean) => void;
+  setOpeningBook: (transition: BookOpeningTransition | null) => void;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -79,6 +92,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   mobileDrawerOpen: false,
   mobileTocOpen: false,
   commandSearchOpen: false,
+  openingBook: null,
 
   setNavCollapsed: (collapsed) => {
     try {
@@ -122,4 +136,5 @@ export const useUiStore = create<UiState>((set, get) => ({
   setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
   setMobileTocOpen: (open) => set({ mobileTocOpen: open }),
   setCommandSearchOpen: (open) => set({ commandSearchOpen: open }),
+  setOpeningBook: (openingBook) => set({ openingBook }),
 }));

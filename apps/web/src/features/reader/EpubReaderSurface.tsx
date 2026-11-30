@@ -705,7 +705,10 @@ export const EpubReaderSurface = forwardRef<
         color: resolvedStyle.textColor,
       }}
     >
-      <div ref={hostRef} className="size-full" />
+      <div
+        ref={hostRef}
+        className={`size-full transition-opacity duration-300 ease-out ${loading ? "opacity-0" : "opacity-100"}`}
+      />
 
       {mobileSelectionHandles && (
         <MobileSelectionHandles
@@ -714,18 +717,16 @@ export const EpubReaderSurface = forwardRef<
         />
       )}
 
-      {loading && (
-        <div
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 text-[13px]"
-          style={{
-            backgroundColor: resolvedStyle.paperColor,
-            color: resolvedStyle.mutedTextColor,
-          }}
-        >
-          <Loader2 className="size-4 animate-spin opacity-70" />
-          <span className="font-editorial-serif">正在翻开《{book.title}》…</span>
-        </div>
-      )}
+      <div
+        className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 text-[13px] transition-opacity duration-240 ease-out ${loading ? "opacity-100" : "opacity-0"}`}
+        style={{
+          backgroundColor: resolvedStyle.paperColor,
+          color: resolvedStyle.mutedTextColor,
+        }}
+      >
+        <Loader2 className="size-4 animate-spin opacity-70" />
+        <span className="font-editorial-serif">正在翻开《{book.title}》…</span>
+      </div>
 
       {error && (
         <div

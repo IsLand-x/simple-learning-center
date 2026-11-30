@@ -1,4 +1,8 @@
-import type { BookItem, BookList } from "@learning-center/shared";
+import {
+  DEFAULT_READER_PREFERENCES,
+  type BookItem,
+  type BookList,
+} from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -54,10 +58,12 @@ import {
   queryKeys,
   useBookListsQuery,
   useBooksQuery,
+  usePreferencesQuery,
   useTrashBooksQuery,
 } from "@/hooks/useQueries";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { resolveReaderStyle } from "@/lib/reader-themes";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
 
@@ -79,6 +85,44 @@ export function LibraryPage() {
   const { data: session } = authClient.useSession();
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const cycleTheme = useUiStore((s) => s.cycleTheme);
+  const setOpeningBook = useUiStore((s) => s.setOpeningBook);
+  const prefsQuery = usePreferencesQuery();
+
+  const openBookWithFlip = (book: BookItem, containerEl: HTMLElement | null) => {
+    const coverEl = containerEl?.querySelector<HTMLElement>("[data-book-cover]") ?? containerEl;
+    const rawRect = coverEl?.getBoundingClientRect();
+    const fallbackW = Math.min(180, window.innerWidth * 0.42);
+    const fallbackH = fallbackW * 1.5;
+    const rect =
+      rawRect && rawRect.width > 0 && rawRect.height > 0
+        ? {
+            left: rawRect.left,
+            top: rawRect.top,
+            width: rawRect.width,
+            height: rawRect.height,
+          }
+        : {
+            left: (window.innerWidth - fallbackW) / 2,
+            top: (window.innerHeight - fallbackH) / 2,
+            width: fallbackW,
+            height: fallbackH,
+          };
+    const style = resolveReaderStyle(
+      prefsQuery.data?.readerPreferences ?? DEFAULT_READER_PREFERENCES,
+    );
+    setOpeningBook({
+      bookId: book.id,
+      title: book.title,
+      author: book.author,
+      coverSrc: book.coverDataUrl || book.coverUrl || undefined,
+      rect,
+      paperColor: style.paperColor,
+      textColor: style.textColor,
+      isDark: style.isDark,
+      startedAt: Date.now(),
+    });
+    navigate(`/books/${book.id}`);
+  };
 
   const handleSignOut = async () => {
     try {
@@ -701,13 +745,13 @@ export function LibraryPage() {
         {/* Quiet Continue-Reading Spotlight Strip */}
         {tab === "reading" && !search && continueBook && (
           <div
-            onClick={() => navigate(`/books/${continueBook.id}`)}
+            onClick={(e) => openBookWithFlip(continueBook, e.currentTarget)}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                navigate(`/books/${continueBook.id}`);
+                openBookWithFlip(continueBook, e.currentTarget);
               }
             }}
             className="group mt-5 flex cursor-pointer items-center gap-4 border-b border-border/55 pb-5 transition-colors"
@@ -879,8 +923,8 @@ export function LibraryPage() {
               return (
                 <article
                   key={book.id}
-                  onClick={() => {
-                    if (tab !== "trash") navigate(`/books/${book.id}`);
+                  onClick={(e) => {
+                    if (tab !== "trash") openBookWithFlip(book, e.currentTarget);
                   }}
                   className={cn(
                     "group relative flex flex-col",

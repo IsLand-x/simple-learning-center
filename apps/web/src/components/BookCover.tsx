@@ -43,6 +43,7 @@ export function BookCover({
 
   return (
     <div
+      data-book-cover=""
       className={cn(
         "book-cover-spine aspect-[2/3] w-full overflow-hidden bg-muted select-none",
         interactive && "book-cover-spine-interactive",
