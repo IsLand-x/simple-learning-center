@@ -36,6 +36,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { useHistoryDismiss } from "@/hooks/useHistoryDismiss";
 import {
   queryKeys,
   useAiProvidersQuery,
@@ -218,6 +219,19 @@ export function ReaderPage() {
     if (!isMobile) return;
     setMobileChromeVisible(false);
   }, [bookId, isMobile]);
+
+  // Intercept mobile edge swipe-back / system Back to dismiss open overlays before navigating to bookshelf
+  useHistoryDismiss(mobileTocOpen, () => setMobileTocOpen(false));
+  useHistoryDismiss(mobileDrawerOpen, () => {
+    setSheetDragY(0);
+    setMobileDrawerOpen(false);
+  });
+  useHistoryDismiss(Boolean(commentDraft), () => setCommentDraft(null));
+  useHistoryDismiss(Boolean(clickedHighlight), () => setClickedHighlight(null));
+  useHistoryDismiss(isMobile && Boolean(selection), () => {
+    setSelection(null);
+    surfaceRef.current?.clearSelection();
+  });
 
   // Smoothly scroll active chapter into center when TOC opens
   useEffect(() => {

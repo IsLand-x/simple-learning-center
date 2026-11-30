@@ -1,9 +1,17 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ComponentProps } from "react";
+import { useHistoryDismiss } from "@/hooks/useHistoryDismiss";
 import { cn } from "@/lib/utils";
 
-export const Dialog = DialogPrimitive.Root;
+export function Dialog({
+  open,
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Root>) {
+  useHistoryDismiss(Boolean(open), () => onOpenChange?.(false));
+  return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} {...props} />;
+}
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogPortal = DialogPrimitive.Portal;
 export const DialogClose = DialogPrimitive.Close;

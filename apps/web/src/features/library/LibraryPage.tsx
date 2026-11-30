@@ -49,6 +49,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useHistoryDismiss } from "@/hooks/useHistoryDismiss";
 import {
   queryKeys,
   useBookListsQuery,
@@ -92,6 +93,11 @@ export function LibraryPage() {
   const [sortBy, setSortBy] = useState<ShelfSort>("recent");
   const [search, setSearch] = useState("");
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  useHistoryDismiss(mobileSearchOpen, () => {
+    setSearch("");
+    setMobileSearchOpen(false);
+  });
 
   // Cmd/Ctrl+K or '/' focuses search immediately
   useEffect(() => {
