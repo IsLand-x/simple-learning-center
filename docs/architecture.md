@@ -1,61 +1,43 @@
-# 架构
+# 架构（v2 Monorepo）
 
-React 18 / TypeScript / Vite 前端，Node.js / Hono 数据服务，用户数据在独立目录。UI 使用 Semi Design、Tailwind、Zustand、Allotment 和 Foliate.js。EPUB 运行时用 Foliate.js；epub.js 只负责导入元数据和封面。AI 使用 PiAgent，浏览器不直连模型供应商。
+`simple-learning-center` v2 采用与 `simple-notion` 完全对齐的 `pnpm` Monorepo 前后端分离架构：
 
-前端产物在 `dist/`，后端产物在 `server-dist/`。`contracts/` 放前后端共用类型。
+- **包管理与工程**：`pnpm workspaces` + TypeScript 严格模式（`tsconfig.base.json`）
+- **前端（`apps/web`）**：React 19 + Vite + React Router 7 + Tailwind CSS v4 + shadcn/ui（Radix）+ `lucide-react` + `sonner` + TanStack Query v5 + Zustand（仅轻量 UI 状态）+ `react-resizable-panels` + Foliate.js + `@xyflow/react`
+- **后端（`apps/server`）**：Hono（`@hono/node-server` + `@hono/zod-validator`）+ Prisma 7（`@prisma/adapter-better-sqlite3` + SQLite WAL）+ Better Auth（单人管理员初始化、关闭公开注册）+ PiAgent（`@earendil-works/pi-agent-core`）+ MCP Server
+- **共享包**：
+  - `packages/shared`：前后端唯一事实源，统一导出 Zod Schema 与 DTO 类型
+  - `packages/foliate-engine`：独立封装 `foliate-js` Vite 兼容插件（srcdoc 通道、相邻章节预渲染、触屏选区防翻页）
 
-## 目录
+## 目录结构
 
-- `src/layout/`：外壳、登录、路由和启动。路由保持 lazy loading 与 `StateDomainGate`。
-- `src/pages/`：`books/list`、`books/detail`、`books/share`、`settings`。页面私有组件留在该页。
-- `src/components/`：多页复用的 UI，不引用页面私有实现。
-- `src/api/<domain>/`：`index.ts` 与 `type.ts`。组件不直接 fetch。
-- `src/store/`：唯一 Zustand persist。key 为 `learning-center-state-v1`。页面 store 不另存一份服务器数据。
-- `src/util/`：跨页面工具，不依赖页面或 store。
-- `server/modules/`：books、ai、auth、settings、state。只有 `server/app.ts` 挂载路由。
-- `server/db/`：SQLite schema 与状态读写。业务模块通过 `server/modules/state` 访问。
-- `server/infrastructure/`：无业务归属的文件和 HTTP 原语。
+```text
+├── apps/
+│   ├── web/              # React 19 SPA 前端
+│   └── server/           # Hono REST API + Prisma SQLite + Better Auth + PiAgent
+├── packages/
+│   ├── shared/           # 共享 Zod Schema 与 DTO 类型
+│   └── foliate-engine/   # Foliate.js 构建期兼容补丁封装
+├── Dockerfile            # 轻量 node:22-slim 多阶段镜像
+└── docker-compose.yml    # 自部署配置
+```
 
-每个生产 TSX 只定义一个组件。检查用 `npm run check:components` 和 `npm run check:boundaries`。
+## 数据持久化与安全
 
-## 状态
+- 结构化数据统一存储在 Prisma 管理的 SQLite（默认 `data/learning-center-v2.db`，WAL 模式），采用细粒度行级 REST API 替代旧版整包快照覆写。
+- 敏感密钥（AI 供应商 API Key、Jina Web Search Key、腾讯云 COS SecretKey）使用 AES-256-GCM 加密落库，前端仅读取脱敏状态。
+- OpenAPI / MCP Token 使用 SHA-256 哈希存储，仅在创建时展示一次明文。
+- 二进制大文件（`data/books/`、`data/covers/`、`data/search-indexes/`、`data/knowledge-maps/`）保留在本地数据目录，由鉴权路由按 `ETag` 流式响应。
 
-活动分区是 library、reading、highlights、conversations、preferences。每个持久化字段只属于一个分区。客户端按路由加载分区，并用 ETag 避免未变化的分区重复下载。
+## v1 → v2 无缝迁移
 
-AI 的会话整理工具分页读取当前 session 在请求前的完整历史，再将归纳后的问答通过状态写队列保存到 reading 分区的 discussions。原始问题消息 ID 用于防止重复保存，已有编辑和删除记录优先保留。任务通过 discussionsRevision 通知阅读页刷新 reading 分区，旧任务缺省为 0。
+首次启动时若检测到 `data/learning-center.db`（v1 数据库）且尚未执行迁移：
+1. 自动调用 SQLite 在线备份 API 将 v1 库备份至 `data/backups/learning-center-v1-<timestamp>.db`。
+2. 事务无损迁移书籍、书单、回收站、高亮/评论/术语、阅读轨迹、讨论、思维导图、对话历史、AI 模型配置（自动加密）、联网搜索、分享链接、COS 配置、OpenAPI Token 与资源库清单，同时复用原有 `books/`、`covers/`、`search-indexes/` 文件目录。
+3. 写入 `SystemMeta` 幂等标记，不修改也不删除原始 v1 文件。也可手动运行 `pnpm db:migrate-v1`。
 
-服务端用单实例写队列。书籍删除、回收站、高亮删除记录、未知扩展字段和多设备合并都在这把队列里完成。
+## 已下线功能
 
-SQLite（`data/learning-center.db`，WAL）是唯一运行时权威。正常 GET、PUT 和 AI 状态写入只读写数据库，不再序列化 `state.json`。数据库已有版本、导入标记、任意业务表或非保留键值后，JSON 不再被读取。损坏的库文件会阻止启动，不会被旧 JSON 换掉。
-
-`state.json` 只用于旧目录首次导入：
-
-- 数据库尚未初始化且 JSON 可读：在同一个事务里导入并写入 `__stateJsonImport`。
-- JSON 损坏或导入失败：进程退出，不写完成标记，修复后重启会重试。
-- 数据库已经有效：跳过，即使 JSON 更新或字段跟踪缺失。
-- 不删除旧 JSON。新安装不创建它。
-
-健康检查看数据库是否已有状态，不看 JSON 是否存在。
-
-阅读位置使用独立的 `locationUpdatedAt`。改名、置顶和存档只更新各自的时钟，不能改写进度。没有该字段的旧记录仍按整书 `updatedAt` 比较；已有位置时钟的记录不会被缺字段的旧客户端换掉。术语和高亮按更新时间与删除记录合并。打开中的阅读器不因远端进度跳页。打开、旋转、分栏和字体变化产生的 Foliate `anchor` / `navigation` 回声不写入位置；用户翻页（`page` / `snap` / `scroll`）和主动目录跳转仍会保存，包括第一次真实翻页。
-
-刷新与本地写入重叠时，讨论、高亮和书架会合并，并丢掉该分区 ETag，下一次在写入结束后开始的刷新再记下新 ETag。阅读会话和偏好不在重叠响应里按字段合并，连续本地写入会推迟它们，直到一次安静刷新。打开或重排阅读器不再在每次刷新时写书架。
-
-备份和恢复使用 SQLite 在线 backup API（`server/db/sqliteBackup.ts`）。备份包含 WAL 中已提交的帧。恢复先生成一致的库文件，再替换主库并删除 `-wal` 与 `-shm`。数据库不是完整应用备份：EPUB、封面、凭据、TTS、OAuth、OpenAPI Token、分享、COS 和图床配置、视频 `jobs.json` 仍是独立文件。
-
-旧浏览器存储只在服务端还没有状态时迁移一次。persist key 保持 `learning-center-state-v1`。版本号只在需要转换旧数据时增加。
-
-## 边界
-
-- 页面之间不互引私有实现。共享 UI 放 components，共享能力放 util。
-- API、contracts 和 `types` 不依赖 React 或服务端运行时。
-- `server/db` 不依赖业务模块。业务模块不直接导入 `server/db`。
-- books 不导入 AI 运行时。状态模块不导入其他业务模块。
-- 不要把 API Key、书籍正文、高亮、评论、讨论或阅读记录发给用户未选择的第三方。
-- 不要手改 `dist/` 或 `server-dist/`，不要提交 `data/`。
-
-## 验证与发布
-
-`npm run verify` 包含 lint、格式、组件、边界、死代码、前后端测试和前端构建。服务端测试会先编译一次。`npm run verify:full` 再用固定 Docker 浏览器跑 E2E。
-
-推送到 `main` 后，CI 验证通过才构建生产镜像并部署。部署保留现有数据目录，失败回滚上一个镜像摘要。
+- 章节讲解视频（Remotion + Headless Chrome + ffmpeg + 阿里云 TTS）
+- AI OAuth 登录（Codex / Kimi Coding）
+- 旧版 `epubjs` 客户端解析与 `PUT/GET /api/state/:domain` 整包快照同步

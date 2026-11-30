@@ -1,0 +1,112 @@
+import type { ThemeMode } from "@learning-center/shared";
+import { create } from "zustand";
+
+export type ResolvedTheme = "light" | "dark";
+export type ReaderRightPanelTab =
+  | "ai"
+  | "highlights"
+  | "comments"
+  | "glossary"
+  | "discussions"
+  | "mindmap"
+  | "resources"
+  | "search"
+  | "trajectory";
+
+function readStoredTheme(): ThemeMode {
+  if (typeof window === "undefined") return "system";
+  try {
+    const v = window.localStorage.getItem("lc-theme-mode");
+    if (v === "light" || v === "dark" || v === "system") return v;
+  } catch {
+    // ignore
+  }
+  return "system";
+}
+
+function readStoredNavCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem("lc-nav-collapsed") === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveTheme(mode: ThemeMode): ResolvedTheme {
+  if (mode === "light" || mode === "dark") return mode;
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
+  return "light";
+}
+
+const initialTheme = readStoredTheme();
+
+interface UiState {
+  navCollapsed: boolean;
+  themeMode: ThemeMode;
+  resolvedTheme: ResolvedTheme;
+  activeRightPanel: ReaderRightPanelTab | null;
+  tocOpen: boolean;
+  mobileDrawerOpen: boolean;
+  mobileTocOpen: boolean;
+  commandSearchOpen: boolean;
+
+  setNavCollapsed: (collapsed: boolean) => void;
+  toggleNavCollapsed: () => void;
+  setThemeMode: (mode: ThemeMode) => void;
+  setResolvedTheme: (resolved: ResolvedTheme) => void;
+  cycleTheme: () => void;
+  setActiveRightPanel: (panel: ReaderRightPanelTab | null) => void;
+  toggleRightPanel: (panel: ReaderRightPanelTab) => void;
+  setTocOpen: (open: boolean) => void;
+  toggleTocOpen: () => void;
+  setMobileDrawerOpen: (open: boolean) => void;
+  setMobileTocOpen: (open: boolean) => void;
+  setCommandSearchOpen: (open: boolean) => void;
+}
+
+export const useUiStore = create<UiState>((set, get) => ({
+  navCollapsed: readStoredNavCollapsed(),
+  themeMode: initialTheme,
+  resolvedTheme: resolveTheme(initialTheme),
+  activeRightPanel: "ai",
+  tocOpen: true,
+  mobileDrawerOpen: false,
+  mobileTocOpen: false,
+  commandSearchOpen: false,
+
+  setNavCollapsed: (collapsed) => {
+    try {
+      window.localStorage.setItem("lc-nav-collapsed", String(collapsed));
+    } catch {
+      // ignore
+    }
+    set({ navCollapsed: collapsed });
+  },
+  toggleNavCollapsed: () => get().setNavCollapsed(!get().navCollapsed),
+
+  setThemeMode: (mode) => {
+    try {
+      window.localStorage.setItem("lc-theme-mode", mode);
+    } catch {
+      // ignore
+    }
+    set({ themeMode: mode, resolvedTheme: resolveTheme(mode) });
+  },
+  setResolvedTheme: (resolved) => set({ resolvedTheme: resolved }),
+  cycleTheme: () => {
+    const current = resolveTheme(get().themeMode);
+    get().setThemeMode(current === "dark" ? "light" : "dark");
+  },
+
+  setActiveRightPanel: (panel) => set({ activeRightPanel: panel }),
+  toggleRightPanel: (panel) =>
+    set((s) => ({ activeRightPanel: s.activeRightPanel === panel ? null : panel })),
+  setTocOpen: (open) => set({ tocOpen: open }),
+  toggleTocOpen: () => set((s) => ({ tocOpen: !s.tocOpen })),
+  setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
+  setMobileTocOpen: (open) => set({ mobileTocOpen: open }),
+  setCommandSearchOpen: (open) => set({ commandSearchOpen: open }),
+}));

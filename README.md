@@ -1,118 +1,52 @@
-# 学习中心
+# Simple Learning Center（v2）
 
-本地优先的个人 EPUB 阅读与 AI 学习应用。浏览器只访问同源 API；书籍、进度、高亮、讨论、对话和模型配置保存在服务器数据目录。
+一个面向个人自部署的 **EPUB 深度阅读与 AI 学习工作台**，采用与 `simple-notion` 完全对齐的 **pnpm Monorepo 前后端分离架构**、**React 19 + Tailwind v4 + shadcn/ui**、**TanStack Query + Zustand**、**Hono + Prisma SQLite + Better Auth**。
 
-## 功能
+## 核心能力
 
-- 导入 EPUB，书架支持置顶、存档、书单和回收站。
-- Foliate.js 阅读器保存 CFI、进度、高亮、评论和术语。多设备按修改时间合并，打开中的阅读器不会被远端进度强制跳页。
-- 章节思维导图、章节讲解视频和阅读轨迹。
-- 阅读器“讨论”面板按问题保存与 AI 的讨论，支持搜索、编辑问题和 Markdown 正文、删除，以及点击章节位置跳回书中。向 AI 说“保存到对话”“保存到讨论”或“总结对话”，Agent 会直接分页读取当前 session 的完整历史，按问题—答案归纳并合并追问，逐个问题保存到“讨论”页签。重复保存会跳过已有或已删除的问题，保留手动编辑；明确要求只输出总结时仅回复文本。新建讨论记录当前阅读位置。讨论内容独立于原始对话保存，编辑或删除讨论不会改变对话历史。
-- AI 阅读助手使用已配置的 OpenAI 兼容接口，可在服务端继续运行；进程重启会中断尚未完成的任务。
-- 设置页管理模型、搜索、TTS、账户、OpenAPI Token 和 MCP。
+- **单用户强鉴权**：基于 Better Auth + `HttpOnly` Cookie Session，关闭公开注册，通过环境变量（`OWNER_EMAIL` / `OWNER_PASSWORD`）引导唯一管理员账号。
+- **书架与书单**：服务端 `yauzl` 解析 EPUB 元数据/目录/封面、示范书、书单管理、置顶/归档、回收站（30 天保留可恢复）、公开分享页（含豆瓣简介/评分/书评）。
+- **EPUB 阅读器**：Foliate.js 引擎（独立封装在 `packages/foliate-engine`）、21 套独立阅读纸张主题与排版设置、精确 CFI 阅读进度同步、划词高亮/评论/术语表、全书分段搜索索引与阅读轨迹统计。
+- **AI 学习助手**：服务端 PiAgent 多步工具调用（全书搜索、段落读取、当前章节、高亮与阅读轨迹、Jina 联网搜索、QuickJS + Resvg 脚本绘图、自动归纳讨论卡片），后台运行并通过 SSE 实时推流，API Key 服务端 AES-256-GCM 加密存储。
+- **章节思维导图**：基于 React Flow + Dagre 提炼带原文逐字出处的章节观点导图。
+- **OpenAPI / MCP**：支持 Bearer Token 接入 MCP Server 与批量 EPUB 导入。
+- **v1 → v2 无缝迁移**：首次启动自动检测并备份旧版 `data/learning-center.db` 及 JSON 配置文件，幂等无损迁移至 Prisma SQLite 数据库。
 
-## 数据
-
-默认目录是仓库下的 `data/`，可用 `LEARNING_CENTER_DATA_DIR` 改到其他路径。
-
-```text
-data/
-├── learning-center.db          # 状态的唯一运行时权威（WAL）
-├── learning-center.db-wal      # SQLite 预写日志，备份时不要单独拷走
-├── state.json                  # 仅旧数据首次导入；导入后保留，不再读写
-├── auth.json                   # 登录凭据
-├── ai-oauth.json               # OAuth 凭据（0600）
-├── tts.json                    # 语音配置（0600）
-├── openapi-token.json          # OpenAPI / MCP Token（0600）
-├── book-shares.json            # 分享令牌
-├── cos-images.json             # 可选 COS 图床配置
-├── books/                      # EPUB
-├── covers/                     # 封面
-├── knowledge-maps/             # 生成图片与收藏清单
-├── chapter-videos/             # 视频、封面和 jobs.json
-└── search-indexes/             # 书内搜索索引
-```
-
-SQLite 保存书架、进度、高亮、术语、讨论（含 Markdown 内容与章节 CFI）、对话和模型配置。EPUB、封面、凭据、分享、图床和视频任务记录仍是独立文件，不塞进数据库。
-
-已有 `state.json` 且数据库还没有任何用户数据时，启动会导入一次，并在同一事务里写下完成标记。用户数据包括版本、导入标记、任意业务表，以及主题等非保留键值。导入失败会停止启动，修文件后重试；不会删除旧 JSON。数据库已经有效时，即使 JSON 更新、多了旧字段或书更多，也不会覆盖。损坏的库文件不会被静默换成 JSON。新安装不再生成 `state.json`。
-
-浏览器里的旧 `learning-center-state-v1` 只在服务端还没有状态时迁移一次，迁移后仍留在浏览器里。`localhost` 和 `127.0.0.1` 是不同来源。
-
-在线备份使用 SQLite backup API，会包含尚未检查点的 WAL。先构建服务端：
+## 快速开始
 
 ```bash
-npm run build:server
-node server-dist/db/sqliteBackup.js backup /path/to/learning-center.db
+# 1. 安装依赖
+pnpm install
+
+# 2. 配置环境变量
+cp .env.example .env
+
+# 3. 生成 Prisma Client 并初始化数据库
+pnpm db:generate
+pnpm db:push
+
+# 4. 启动前后端开发服务器
+pnpm dev
 ```
 
-恢复会替换数据库并删除残留的 `-wal`、`-shm`，避免旧日志重放到新库上。恢复前停止服务：
+- 前端开发服务：`http://localhost:5173`（自动代理 `/api` 到后端）
+- 后端服务：`http://localhost:3001`
+
+## 常用命令
 
 ```bash
-node server-dist/db/sqliteBackup.js restore /path/to/learning-center.db
+pnpm dev           # 同时启动前后端开发服务
+pnpm build         # 全量构建 shared / foliate-engine / server / web
+pnpm typecheck     # 全量 TypeScript 严格类型检查
+pnpm test          # 运行共享 Schema 与 v1→v2 迁移测试
+pnpm db:generate   # 生成 Prisma Client
+pnpm db:push       # 同步 Prisma Schema 至 SQLite
+pnpm db:migrate-v1 # 手动执行 v1 → v2 数据迁移
 ```
 
-不要在服务运行时只复制 `learning-center.db` 主文件。停机后复制整个 `data/` 目录仍然可以。只备份数据库不能还原 EPUB、封面、凭据和视频任务。
-
-## 启动
-
-需要 Node.js `>=22.19.0`。
-
-```bash
-npm install
-npm start          # 构建并监听 http://127.0.0.1:4174/
-npm run dev        # 数据服务 + Vite，http://127.0.0.1:5173/
-npm test
-npm run verify
-```
-
-本地模式只绑定 `127.0.0.1`。远程模式监听所有接口，必须放在 HTTPS 反向代理后：
-
-```bash
-LEARNING_CENTER_MODE=remote \
-LEARNING_CENTER_PASSWORD='请替换为足够长的密码' \
-LEARNING_CENTER_DATA_DIR=/srv/learning-center-data \
-npm start
-```
-
-| 变量                       | 默认       | 说明                         |
-| -------------------------- | ---------- | ---------------------------- |
-| `LEARNING_CENTER_MODE`     | `local`    | `remote` 时开启登录          |
-| `LEARNING_CENTER_USERNAME` | `admin`    | 首次初始化账号               |
-| `LEARNING_CENTER_PASSWORD` | `password` | 首次初始化密码，公网必须修改 |
-| `LEARNING_CENTER_PORT`     | `4174`     | 端口                         |
-| `LEARNING_CENTER_DATA_DIR` | `./data`   | 数据目录                     |
-
-登录后在设置里修改的密码写入 `auth.json`，优先于环境变量。
-
-Docker：
+## Docker 部署
 
 ```bash
 cp .env.example .env
-mkdir -p /srv/learning-center-data
 docker compose up -d --build
 ```
-
-镜像只把 `/data` 挂到宿主机。升级时重新 `docker compose up -d --build`，不要覆盖数据目录。Linux 上目录不可写时，把 `LEARNING_CENTER_UID` 和 `LEARNING_CENTER_GID` 设为当前用户。
-
-`main` 推送后，CI 验证通过会构建镜像并部署到 `https://learning-center.island-x.autos`。生产数据在 `/srv/learning-center-data`，失败时回滚上一个镜像摘要。可选 CDN 只分发带哈希的 `/assets/`，不上传书籍或密钥。独立预览只在明确要求时使用，见 `docs/preview.md`。
-
-## AI、OpenAPI 与 MCP
-
-模型与搜索密钥存在 SQLite 的偏好分区，由服务端代发请求，浏览器不直连供应商。检测模型只发送 API Key，最长 15 秒，不跟随重定向。
-
-OpenAPI Token 在设置页生成，只授权 `/api/openapi/`。上传 EPUB：
-
-```bash
-curl --fail-with-body -X POST \
-  'http://127.0.0.1:4174/api/openapi/v1/books?filename=example.epub' \
-  -H "Authorization: Bearer $LC_OPENAPI_TOKEN" \
-  -H 'Content-Type: application/epub+zip' \
-  --data-binary '@example.epub'
-```
-
-最大 100 MiB。同一文件重复调用会创建多本书。MCP 与 OpenAPI 共用 Token，在设置页复制 Streamable HTTP 配置。
-
-## 开发约定
-
-目录、状态分区、阅读器和界面规则见 [AGENTS.md](AGENTS.md) 与 [docs/architecture.md](docs/architecture.md)。

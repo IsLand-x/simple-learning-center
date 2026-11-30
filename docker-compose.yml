@@ -1,0 +1,29 @@
+services:
+  app:
+    image: ghcr.io/island-x/simple-learning-center:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HOST_PORT:-4174}:4174"
+    environment:
+      NODE_ENV: production
+      PORT: 4174
+      DATA_DIR: /data
+      DATABASE_URL: file:/data/learning-center-v2.db
+      WEB_DIST_DIR: /app/web-dist
+      APP_URL: ${APP_URL:-https://localhost}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-${APP_URL:-https://localhost}}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
+      OWNER_NAME: ${OWNER_NAME:-Owner}
+      OWNER_EMAIL: ${OWNER_EMAIL:?OWNER_EMAIL is required}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?OWNER_PASSWORD is required}
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4174/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s

@@ -1,0 +1,334 @@
+datasource db {
+  provider = "sqlite"
+}
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated"
+  importFileExtension = "js"
+}
+
+model User {
+  id               String             @id
+  name             String
+  email            String             @unique
+  emailVerified    Boolean            @default(false)
+  image            String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  sessions         Session[]
+  accounts         Account[]
+  books            Book[]
+  bookLists        BookList[]
+  aiProviders      AiProviderConfig[]
+  mcpTokens        McpToken[]
+  userPreference   UserPreference?
+  webSearchConfig  WebSearchConfig?
+  cosStorageConfig CosStorageConfig?
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model Book {
+  id                String           @id
+  ownerId           String           @map("owner_id")
+  owner             User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  kind              String           @default("epub")
+  title             String           @default("")
+  author            String           @default("")
+  fileName          String           @default("") @map("file_name")
+  fileSize          Int              @default(0) @map("file_size")
+  coverDataUrl      String?          @map("cover_data_url")
+  createdAt         Float            @map("created_at")
+  updatedAt         Float            @map("updated_at")
+  pinnedAt          Float?           @map("pinned_at")
+  archivedAt        Float?           @map("archived_at")
+  progress          Float            @default(0)
+  currentCfi        String?          @map("current_cfi")
+  currentChapter    String           @default("") @map("current_chapter")
+  currentPage       Int?             @map("current_page")
+  totalPages        Int?             @map("total_pages")
+  locationUpdatedAt Float?           @map("location_updated_at")
+  tocJson           String           @default("[]") @map("toc_json")
+  deletedAt         Float?           @map("deleted_at")
+  trashedMetaJson   String?          @map("trashed_meta_json")
+
+  bookListItems     BookListItem[]
+  highlights        Highlight[]
+  readingSessions   ReadingSession[]
+  discussions       Discussion[]
+  chapterMindMaps   ChapterMindMap[]
+  chatSessions      ChatSession[]
+  chatMessages      ChatMessage[]
+  share             BookShare?
+  resources         BookResource[]
+
+  @@index([ownerId, deletedAt])
+  @@map("book")
+}
+
+model BookList {
+  id        String         @id
+  ownerId   String         @map("owner_id")
+  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  note      String         @default("")
+  createdAt Float          @map("created_at")
+  updatedAt Float          @map("updated_at")
+  items     BookListItem[]
+
+  @@index([ownerId])
+  @@map("book_list")
+}
+
+model BookListItem {
+  bookListId String   @map("book_list_id")
+  bookId     String   @map("book_id")
+  position   Int      @default(0)
+  bookList   BookList @relation(fields: [bookListId], references: [id], onDelete: Cascade)
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@id([bookListId, bookId])
+  @@index([bookId])
+  @@map("book_list_item")
+}
+
+model Highlight {
+  id               String  @id
+  bookId           String  @map("book_id")
+  book             Book    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  kind             String  @default("highlight")
+  definition       String?
+  text             String  @default("")
+  cfi              String  @default("")
+  chapter          String  @default("")
+  page             Int?
+  comment          String?
+  commentUpdatedAt Float?  @map("comment_updated_at")
+  createdAt        Float   @map("created_at")
+  updatedAt        Float   @map("updated_at")
+
+  @@index([bookId, createdAt])
+  @@map("highlight")
+}
+
+model ReadingSession {
+  id         String @id
+  bookId     String @map("book_id")
+  book       Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  startedAt  Float  @map("started_at")
+  endedAt    Float  @map("ended_at")
+  durationMs Int    @default(0) @map("duration_ms")
+
+  @@index([bookId, startedAt])
+  @@map("reading_session")
+}
+
+model Discussion {
+  id             String  @id
+  bookId         String  @map("book_id")
+  book           Book    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  question       String
+  content        String
+  sourceJson     String  @default("{}") @map("source_json")
+  conversationId String? @map("conversation_id")
+  createdAt      Float   @map("created_at")
+  updatedAt      Float   @map("updated_at")
+  deletedAt      Float?  @map("deleted_at")
+
+  @@index([bookId, deletedAt])
+  @@map("discussion")
+}
+
+model ChapterMindMap {
+  id           String @id
+  bookId       String @map("book_id")
+  book         Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  version      Int    @default(1)
+  revision     Int    @default(1)
+  chapterId    String @map("chapter_id")
+  chapterTitle String @map("chapter_title")
+  nodesJson    String @default("[]") @map("nodes_json")
+  model        String
+  generatedAt  Float  @map("generated_at")
+  updatedAt    Float  @map("updated_at")
+
+  @@unique([bookId, chapterId])
+  @@index([bookId])
+  @@map("chapter_mind_map")
+}
+
+model ChatSession {
+  id              String        @id
+  bookId          String        @map("book_id")
+  book            Book          @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  title           String
+  providerId      String?       @map("provider_id")
+  model           String?
+  reasoningEffort String?       @map("reasoning_effort")
+  createdAt       Float         @map("created_at")
+  updatedAt       Float         @map("updated_at")
+  messages        ChatMessage[]
+
+  @@index([bookId, updatedAt])
+  @@map("chat_session")
+}
+
+model ChatMessage {
+  id                  String      @id
+  bookId              String      @map("book_id")
+  book                Book        @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  conversationId      String      @map("conversation_id")
+  session             ChatSession @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role                String
+  content             String      @default("")
+  dialogueContentJson String?     @map("dialogue_content_json")
+  readAt              Float?      @map("read_at")
+  quoteJson           String?     @map("quote_json")
+  createdAt           Float       @map("created_at")
+
+  @@index([conversationId, createdAt])
+  @@index([bookId])
+  @@map("chat_message")
+}
+
+model BookShare {
+  bookId    String @id @map("book_id")
+  book      Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  token     String @unique
+  createdAt Float  @map("created_at")
+
+  @@map("book_share")
+}
+
+model BookResource {
+  id       String @id
+  bookId   String @map("book_id")
+  book     Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  imageId  String @map("image_id")
+  title    String
+  savedAt  Float  @map("saved_at")
+
+  @@unique([bookId, imageId])
+  @@index([bookId, savedAt])
+  @@map("book_resource")
+}
+
+model AiProviderConfig {
+  id         String @id
+  ownerId    String @map("owner_id")
+  owner      User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name       String
+  baseUrl    String @map("base_url")
+  apiKeyEnc  String @default("") @map("api_key_enc")
+  modelsJson String @default("[]") @map("models_json")
+  createdAt  Float  @map("created_at")
+  updatedAt  Float  @map("updated_at")
+
+  @@index([ownerId])
+  @@map("ai_provider_config")
+}
+
+model WebSearchConfig {
+  ownerId   String @id @map("owner_id")
+  owner     User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  provider  String @default("jina")
+  apiKeyEnc String @default("") @map("api_key_enc")
+  updatedAt Float  @map("updated_at")
+
+  @@map("web_search_config")
+}
+
+model CosStorageConfig {
+  ownerId       String @id @map("owner_id")
+  owner         User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  enabled       Int    @default(0)
+  bucket        String @default("")
+  region        String @default("")
+  secretId      String @default("") @map("secret_id")
+  secretKeyEnc  String @default("") @map("secret_key_enc")
+  pathPrefix    String @default("learning-center/images") @map("path_prefix")
+  publicBaseUrl String @default("") @map("public_base_url")
+  updatedAt     Float  @map("updated_at")
+
+  @@map("cos_storage_config")
+}
+
+model UserPreference {
+  ownerId               String @id @map("owner_id")
+  owner                 User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  themeMode             String @default("system") @map("theme_mode")
+  readerPreferencesJson String @default("{}") @map("reader_preferences_json")
+  aiPreferencesJson     String @default("{}") @map("ai_preferences_json")
+  updatedAt             Float  @map("updated_at")
+
+  @@map("user_preference")
+}
+
+model McpToken {
+  id          String @id
+  ownerId     String @map("owner_id")
+  owner       User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  tokenPrefix String @map("token_prefix")
+  tokenHash   String @unique @map("token_hash")
+  lastUsedAt  Float? @map("last_used_at")
+  createdAt   Float  @map("created_at")
+
+  @@index([ownerId, createdAt])
+  @@map("mcp_token")
+}
+
+model SystemMeta {
+  key   String @id
+  value String
+
+  @@map("system_meta")
+}
