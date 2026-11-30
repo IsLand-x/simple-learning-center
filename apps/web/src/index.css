@@ -514,6 +514,107 @@
   animation: book-cast-shadow-sweep 1280ms cubic-bezier(0.24, 0.08, 0.18, 1) forwards;
 }
 
+/* Reverse 3D closing animations: inner page & hardcover fold smoothly back from left spine */
+@keyframes book-leaf-close-return {
+  0% {
+    transform: perspective(240vw) rotateY(-84deg) skewY(0deg);
+    opacity: 0;
+  }
+  12% {
+    transform: perspective(240vw) rotateY(-72deg) skewY(-0.45deg);
+    opacity: 0.96;
+  }
+  50% {
+    transform: perspective(240vw) rotateY(-34deg) skewY(-1.05deg);
+    opacity: 1;
+  }
+  84% {
+    transform: perspective(240vw) rotateY(-7deg) skewY(-0.28deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(240vw) rotateY(0deg) skewY(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes book-cover-close-return {
+  0% {
+    transform: perspective(240vw) rotateY(-84deg) skewY(0deg);
+    opacity: 0;
+  }
+  10% {
+    transform: perspective(240vw) rotateY(-74deg) skewY(-0.35deg);
+    opacity: 1;
+  }
+  48% {
+    transform: perspective(240vw) rotateY(-36deg) skewY(-0.85deg);
+    opacity: 1;
+  }
+  82% {
+    transform: perspective(240vw) rotateY(-8deg) skewY(-0.22deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(240vw) rotateY(0deg) skewY(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes book-close-sheen-sweep {
+  0% {
+    transform: translate3d(-56%, 0, 0);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.85;
+  }
+  78% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(54%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes book-close-shadow-sweep {
+  0% {
+    transform: translate3d(-96%, 0, 0) scaleX(0.45);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.6;
+  }
+  75% {
+    opacity: 0.82;
+  }
+  100% {
+    transform: translate3d(18%, 0, 0) scaleX(1.05);
+    opacity: 0;
+  }
+}
+
+.animate-book-leaf-close {
+  animation: book-leaf-close-return 440ms cubic-bezier(0.22, 0.76, 0.24, 1) forwards;
+}
+
+.animate-book-cover-close {
+  animation: book-cover-close-return 540ms cubic-bezier(0.22, 0.78, 0.22, 1) 110ms both;
+}
+
+.animate-book-cover-close-fast {
+  animation: book-cover-close-return 440ms cubic-bezier(0.22, 0.8, 0.22, 1) both;
+}
+
+.animate-book-close-sheen {
+  animation: book-close-sheen-sweep 540ms cubic-bezier(0.22, 0.78, 0.22, 1) 110ms both;
+}
+
+.animate-book-close-shadow {
+  animation: book-close-shadow-sweep 460ms cubic-bezier(0.22, 0.76, 0.24, 1) forwards;
+}
+
 /* Tactile minimalist progress scrubber */
 .reader-scrubber {
   -webkit-appearance: none;

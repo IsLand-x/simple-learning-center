@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { BookCover } from "@/components/BookCover";
 import { useUiStore } from "@/stores/ui-store";
 
@@ -702,6 +702,318 @@ export function BookOpeningOverlay() {
             />
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+type ClosingPhase = "closing" | "docking";
+
+const CLOSE_NAVIGATE_AT_MS = 570;
+const CLOSE_DOCK_START_MS = 660;
+const CLOSE_FAST_DOCK_START_MS = 450;
+const CLOSE_DOCK_DURATION_MS = 580;
+
+function extractBookIdFromPath(pathname: string): string | null {
+  const match = pathname.match(/^\/books\/([^/]+)$/);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
+function findShelfCoverRect(bookId: string): {
+  rect: { left: number; top: number; width: number; height: number };
+  exact: boolean;
+} {
+  const escaped =
+    typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(bookId)
+      : bookId.replace(/"/g, '\\"');
+  const selectors = [
+    `[data-shelf-book-id="${escaped}"] [data-book-cover]`,
+    `[data-continue-book-id="${escaped}"] [data-book-cover]`,
+  ];
+
+  for (const sel of selectors) {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) continue;
+    let r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    if (r.bottom < 0 || r.top > window.innerHeight) {
+      el.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior });
+      r = el.getBoundingClientRect();
+    }
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      exact: true,
+    };
+  }
+
+  const w = Math.min(168, window.innerWidth * 0.38);
+  const h = w * 1.5;
+  return {
+    rect: {
+      left: (window.innerWidth - w) / 2,
+      top: Math.max(110, (window.innerHeight - h) * 0.36),
+      width: w,
+      height: h,
+    },
+    exact: false,
+  };
+}
+
+/**
+ * Mirror-reverse 3D book-closing & return-to-bookshelf transition:
+ * 1. An inner page & front hardcover fold smoothly back from the left spine
+ *    to close the book over the reading page.
+ * 2. Once closed, the bookshelf mounts silently behind the cover and the book
+ *    glides back via GPU FLIP directly into its exact slot on the shelf.
+ * Also auto-triggers when returning from /books/:id to / via system/browser back.
+ */
+export function BookClosingOverlay() {
+  const closingBook = useUiStore((s) => s.closingBook);
+  const setClosingBook = useUiStore((s) => s.setClosingBook);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [phase, setPhase] = useState<ClosingPhase>("closing");
+  const [targetRect, setTargetRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [exactTarget, setExactTarget] = useState(true);
+
+  const prevPathRef = useRef(location.pathname);
+
+  // Auto-trigger reverse animation when exiting a book to bookshelf via browser/gesture back
+  useEffect(() => {
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = location.pathname;
+
+    const prevBookId = extractBookIdFromPath(prevPath);
+    if (!prevBookId || location.pathname !== "/") return;
+
+    const state = useUiStore.getState();
+    if (state.closingBook || state.openingBook) return;
+    if (!state.activeBookSnapshot || state.activeBookSnapshot.bookId !== prevBookId) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    state.setClosingBook({
+      ...state.activeBookSnapshot,
+      startedAt: Date.now(),
+      alreadyOnShelf: true,
+    });
+  }, [location.pathname]);
+
+  const startedAt = closingBook?.startedAt ?? null;
+  const bookId = closingBook?.bookId ?? null;
+  const alreadyOnShelf = closingBook?.alreadyOnShelf ?? false;
+
+  useEffect(() => {
+    if (!startedAt || !bookId) {
+      setPhase("closing");
+      setTargetRect(null);
+      setExactTarget(true);
+      return;
+    }
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      if (!alreadyOnShelf) navigate("/");
+      setClosingBook(null);
+      return;
+    }
+
+    let cancelled = false;
+    let frame1 = 0;
+    const timers: number[] = [];
+
+    const addTimer = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        if (!cancelled) fn();
+      }, ms);
+      timers.push(id);
+      return id;
+    };
+
+    setPhase("closing");
+    setTargetRect(null);
+    setExactTarget(true);
+
+    if (!alreadyOnShelf) {
+      addTimer(() => {
+        navigate("/");
+      }, CLOSE_NAVIGATE_AT_MS);
+    }
+
+    const beginDocking = (attempt: number) => {
+      const found = findShelfCoverRect(bookId);
+      // If bookshelf hasn't rendered its grid yet, retry once briefly before using fallback
+      if (!found.exact && attempt === 0) {
+        addTimer(() => beginDocking(1), 90);
+        return;
+      }
+      setTargetRect(found.rect);
+      setExactTarget(found.exact);
+      frame1 = window.requestAnimationFrame(() => {
+        if (!cancelled) setPhase("docking");
+      });
+      addTimer(() => {
+        setClosingBook(null);
+      }, CLOSE_DOCK_DURATION_MS + 40);
+    };
+
+    addTimer(
+      () => beginDocking(0),
+      alreadyOnShelf ? CLOSE_FAST_DOCK_START_MS : CLOSE_DOCK_START_MS,
+    );
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame1);
+      for (const id of timers) window.clearTimeout(id);
+    };
+  }, [startedAt, bookId, alreadyOnShelf, navigate, setClosingBook]);
+
+  if (!closingBook) return null;
+
+  const isDocking = phase === "docking" && targetRect !== null;
+  const { paperColor, textColor, isDark, title, author, coverSrc } = closingBook;
+
+  const vw = Math.max(1, window.innerWidth);
+  const vh = Math.max(1, window.innerHeight);
+
+  const stageTransform =
+    isDocking && targetRect
+      ? `translate3d(${targetRect.left}px, ${targetRect.top}px, 0px) scale3d(${Math.max(0.05, targetRect.width / vw)}, ${Math.max(0.05, targetRect.height / vh)}, 1)`
+      : "translate3d(0px, 0px, 0px) scale3d(1, 1, 1)";
+
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[70]">
+      {/* Atmospheric backdrop scrim softly fades away as the closed book returns to shelf */}
+      <div
+        className="absolute inset-0"
+        style={{
+          backgroundColor: isDark ? "rgba(8, 8, 8, 0.52)" : "rgba(24, 20, 15, 0.22)",
+          opacity: isDocking ? 0 : 1,
+          transition: `opacity ${Math.round(CLOSE_DOCK_DURATION_MS * 0.82)}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+          willChange: "opacity",
+        }}
+      />
+
+      {/* GPU FLIP Stage shrinking smoothly into exact bookshelf cover slot */}
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: stageTransform,
+          opacity: isDocking && !exactTarget ? 0 : 1,
+          transition: `transform ${CLOSE_DOCK_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out ${CLOSE_DOCK_DURATION_MS - 260}ms`,
+          willChange: "transform, opacity",
+        }}
+      >
+        {/* Backing paper page when system-back already switched route to bookshelf */}
+        {!isDocking && alreadyOnShelf && (
+          <div className="absolute inset-0" style={{ zIndex: 10, backgroundColor: paperColor }}>
+            <SimulatedBookPage
+              pageIndex={1}
+              title={title}
+              author={author}
+              paperColor={paperColor}
+              textColor={textColor}
+              isDark={isDark}
+            />
+          </div>
+        )}
+
+        {/* Sweeping soft shadow & folding inner page over the live reading page */}
+        {!isDocking && !alreadyOnShelf && (
+          <>
+            <div
+              className="animate-book-close-shadow pointer-events-none absolute inset-y-0 left-0 w-[56%]"
+              style={{
+                zIndex: 20,
+                background: isDark
+                  ? "linear-gradient(to right, rgba(0,0,0,0.46) 0%, rgba(0,0,0,0.16) 46%, transparent 100%)"
+                  : "linear-gradient(to right, rgba(36,26,14,0.15) 0%, rgba(36,26,14,0.05) 48%, transparent 100%)",
+                willChange: "transform, opacity",
+              }}
+            />
+            <div
+              className="animate-book-leaf-close"
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 30,
+                transformOrigin: "left center",
+                backfaceVisibility: "hidden",
+                WebkitBackfaceVisibility: "hidden",
+                willChange: "transform, opacity",
+                boxShadow: isDark
+                  ? "10px 0 34px rgba(0,0,0,0.46)"
+                  : "10px 0 28px rgba(36,26,14,0.13)",
+              }}
+            >
+              <SimulatedBookPage
+                pageIndex={0}
+                title={title}
+                author={author}
+                paperColor={paperColor}
+                textColor={textColor}
+                isDark={isDark}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Front Hardcover folding back to close the book, then gliding onto bookshelf */}
+        <div
+          className={
+            isDocking
+              ? undefined
+              : alreadyOnShelf
+                ? "animate-book-cover-close-fast"
+                : "animate-book-cover-close"
+          }
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 50,
+            transformOrigin: "left center",
+            backfaceVisibility: "hidden",
+            WebkitBackfaceVisibility: "hidden",
+            willChange: "transform, opacity",
+            boxShadow: isDocking
+              ? "0 12px 30px rgba(0,0,0,0.22)"
+              : isDark
+                ? "14px 0 40px rgba(0,0,0,0.55)"
+                : "14px 0 36px rgba(32,24,14,0.24)",
+          }}
+        >
+          <BookCover
+            seed={closingBook.bookId}
+            title={title}
+            author={author}
+            coverSrc={coverSrc}
+            className="size-full aspect-auto rounded-none shadow-none"
+          />
+
+          {/* Curved closing specular sheen sweeping left-to-right */}
+          {!isDocking && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              <div
+                className="animate-book-close-sheen absolute inset-y-0 -left-1/3 w-[166%]"
+                style={{
+                  background: isDark
+                    ? "linear-gradient(95deg, transparent 22%, rgba(255,255,255,0.1) 46%, rgba(0,0,0,0.25) 62%, transparent 82%)"
+                    : "linear-gradient(95deg, transparent 22%, rgba(255,255,255,0.34) 46%, rgba(32,24,14,0.12) 62%, transparent 82%)",
+                  willChange: "transform, opacity",
+                }}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

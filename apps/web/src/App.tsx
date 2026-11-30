@@ -2,7 +2,7 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
-import { BookOpeningOverlay } from "@/components/BookOpeningOverlay";
+import { BookClosingOverlay, BookOpeningOverlay } from "@/components/BookOpeningOverlay";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -165,6 +165,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <BookOpeningOverlay />
+          <BookClosingOverlay />
         </BrowserRouter>
         <Toaster theme={resolvedTheme} />
       </TooltipProvider>

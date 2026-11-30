@@ -227,6 +227,54 @@ export function ReaderPage() {
     }
   }, [book, bookId, bookQuery.isError, bookQuery.isLoading]);
 
+  // Cache current book visual snapshot so exiting (by button or gesture back) can fold & dock back to bookshelf
+  useEffect(() => {
+    if (!book) return;
+    useUiStore.getState().setActiveBookSnapshot({
+      bookId: book.id,
+      title: book.title,
+      author: book.author,
+      coverSrc: book.coverDataUrl || book.coverUrl || undefined,
+      paperColor: resolvedStyle.paperColor,
+      textColor: resolvedStyle.textColor,
+      isDark: resolvedStyle.isDark,
+    });
+  }, [
+    book,
+    resolvedStyle.isDark,
+    resolvedStyle.paperColor,
+    resolvedStyle.textColor,
+  ]);
+
+  const handleReturnToShelf = useCallback(() => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!book || reducedMotion) {
+      navigate("/");
+      return;
+    }
+    setMobileChromeVisible(false);
+    setSelection(null);
+    setClickedHighlight(null);
+    setCommentDraft(null);
+    useUiStore.getState().setClosingBook({
+      bookId: book.id,
+      title: book.title,
+      author: book.author,
+      coverSrc: book.coverDataUrl || book.coverUrl || undefined,
+      paperColor: resolvedStyle.paperColor,
+      textColor: resolvedStyle.textColor,
+      isDark: resolvedStyle.isDark,
+      startedAt: Date.now(),
+      alreadyOnShelf: false,
+    });
+  }, [
+    book,
+    navigate,
+    resolvedStyle.isDark,
+    resolvedStyle.paperColor,
+    resolvedStyle.textColor,
+  ]);
+
   // Intercept mobile edge swipe-back / system Back to dismiss open overlays before navigating to bookshelf
   useHistoryDismiss(mobileTocOpen, () => setMobileTocOpen(false));
   useHistoryDismiss(mobileDrawerOpen, () => {
@@ -812,7 +860,7 @@ export function ReaderPage() {
               type="button"
               title="返回书架"
               aria-label="返回书架"
-              onClick={() => navigate("/")}
+              onClick={handleReturnToShelf}
               className="flex size-8 cursor-pointer items-center justify-center rounded-md opacity-70 transition-all hover:bg-current/8 hover:opacity-100"
             >
               <ArrowLeft className="size-4" />
@@ -889,7 +937,7 @@ export function ReaderPage() {
           <button
             type="button"
             aria-label="返回书架"
-            onClick={() => navigate("/")}
+            onClick={handleReturnToShelf}
             className="flex size-10 cursor-pointer items-center justify-center rounded-full hover:bg-current/8"
           >
             <ArrowLeft className="size-5" />

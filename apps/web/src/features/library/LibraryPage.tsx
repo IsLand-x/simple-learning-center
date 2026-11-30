@@ -86,6 +86,7 @@ export function LibraryPage() {
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const cycleTheme = useUiStore((s) => s.cycleTheme);
   const setOpeningBook = useUiStore((s) => s.setOpeningBook);
+  const closingBookId = useUiStore((s) => s.closingBook?.bookId ?? null);
   const prefsQuery = usePreferencesQuery();
   const openNavTimerRef = useRef<number | null>(null);
 
@@ -772,6 +773,7 @@ export function LibraryPage() {
         {/* Quiet Continue-Reading Spotlight Strip */}
         {tab === "reading" && !search && continueBook && (
           <div
+            data-continue-book-id={continueBook.id}
             onClick={(e) => openBookWithFlip(continueBook, e.currentTarget)}
             role="button"
             tabIndex={0}
@@ -950,6 +952,7 @@ export function LibraryPage() {
               return (
                 <article
                   key={book.id}
+                  data-shelf-book-id={book.id}
                   onClick={(e) => {
                     if (tab !== "trash") openBookWithFlip(book, e.currentTarget);
                   }}
@@ -958,7 +961,7 @@ export function LibraryPage() {
                     tab !== "trash" && "cursor-pointer",
                   )}
                 >
-                  <div className="relative">
+                  <div className={cn("relative", closingBookId === book.id && "opacity-0")}>
                     <BookCover
                       seed={book.id}
                       title={book.title}

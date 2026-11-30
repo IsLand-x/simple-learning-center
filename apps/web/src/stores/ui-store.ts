@@ -14,6 +14,21 @@ export interface BookOpeningTransition {
   startedAt: number;
   ready: boolean;
 }
+
+export interface BookSnapshot {
+  bookId: string;
+  title: string;
+  author: string;
+  coverSrc?: string;
+  paperColor: string;
+  textColor: string;
+  isDark: boolean;
+}
+
+export interface BookClosingTransition extends BookSnapshot {
+  startedAt: number;
+  alreadyOnShelf: boolean;
+}
 export type ReaderRightPanelTab =
   | "ai"
   | "highlights"
@@ -66,6 +81,8 @@ interface UiState {
   mobileTocOpen: boolean;
   commandSearchOpen: boolean;
   openingBook: BookOpeningTransition | null;
+  closingBook: BookClosingTransition | null;
+  activeBookSnapshot: BookSnapshot | null;
 
   setNavCollapsed: (collapsed: boolean) => void;
   toggleNavCollapsed: () => void;
@@ -81,6 +98,8 @@ interface UiState {
   setCommandSearchOpen: (open: boolean) => void;
   setOpeningBook: (transition: BookOpeningTransition | null) => void;
   markOpeningBookReady: (bookId: string) => void;
+  setClosingBook: (transition: BookClosingTransition | null) => void;
+  setActiveBookSnapshot: (snapshot: BookSnapshot | null) => void;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -95,6 +114,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   mobileTocOpen: false,
   commandSearchOpen: false,
   openingBook: null,
+  closingBook: null,
+  activeBookSnapshot: null,
 
   setNavCollapsed: (collapsed) => {
     try {
@@ -138,10 +159,20 @@ export const useUiStore = create<UiState>((set, get) => ({
   setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
   setMobileTocOpen: (open) => set({ mobileTocOpen: open }),
   setCommandSearchOpen: (open) => set({ commandSearchOpen: open }),
-  setOpeningBook: (openingBook) => set({ openingBook }),
+  setOpeningBook: (openingBook) =>
+    set((s) => ({
+      openingBook,
+      closingBook: openingBook ? null : s.closingBook,
+    })),
   markOpeningBookReady: (bookId) =>
     set((s) => {
       if (!s.openingBook || s.openingBook.bookId !== bookId || s.openingBook.ready) return s;
       return { openingBook: { ...s.openingBook, ready: true } };
     }),
+  setClosingBook: (closingBook) =>
+    set((s) => ({
+      closingBook,
+      openingBook: closingBook ? null : s.openingBook,
+    })),
+  setActiveBookSnapshot: (activeBookSnapshot) => set({ activeBookSnapshot }),
 }));
