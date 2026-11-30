@@ -26,7 +26,7 @@ export interface ReaderFoliateAnnotation extends FoliateAnnotation {
 export function applyFoliateReaderLayout(view: FoliateView, compactLayout: boolean) {
   const renderer = view.renderer;
   renderer.setAttribute("gap", compactLayout ? "3%" : "7%");
-  renderer.setAttribute("margin", compactLayout ? "14px" : "28px");
+  renderer.setAttribute("margin", compactLayout ? "20px" : "28px");
 }
 
 export function configureFoliateReader(
@@ -110,6 +110,16 @@ function createFoliateReaderStyles(preferences: ReaderPreferences, compactLayout
       touch-action: pan-x pan-y pinch-zoom;
       -webkit-user-select: text;
       user-select: text;
+    }
+    html.learning-center-custom-mobile-selection,
+    html.learning-center-custom-mobile-selection body {
+      touch-action: none !important;
+    }
+    html.learning-center-custom-mobile-selection body,
+    html.learning-center-custom-mobile-selection body * {
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      -webkit-touch-callout: none !important;
     }
     ${mobileSelectionStyles}
     ${desktopTextCursorStyles}
@@ -261,6 +271,25 @@ export function drawFoliateHighlight({
   if (annotation.comment?.trim()) {
     appendCommentBadge(group, expandedRects, style.textColor);
   }
+  return group;
+}
+
+export function drawFoliateActiveSelection({
+  rects,
+  preferences,
+}: {
+  rects: FoliateOverlayRect[];
+  preferences: ReaderPreferences;
+}) {
+  const style = resolveReaderStyle(preferences);
+  const expandedRects = expandFoliateHighlightRects(
+    rects,
+    style.fontSize * style.density.lineHeight,
+  );
+  const group = Overlayer.highlight(expandedRects, { color: style.highlightColor });
+  group.style.setProperty("--overlayer-highlight-opacity", "0.55");
+  group.style.setProperty("--overlayer-highlight-blend-mode", style.isDark ? "screen" : "multiply");
+  group.classList.add("reader-active-selection");
   return group;
 }
 

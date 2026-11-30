@@ -38,7 +38,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="safe-pt safe-pb flex min-h-dvh flex-col items-center justify-center bg-background px-6 pb-[10vh] text-foreground">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(10vh+env(safe-area-inset-bottom,0px))] text-foreground">
       <div className="w-full max-w-[320px]">
         <div className="mb-9 space-y-1.5">
           <div className="mb-4 h-[2px] w-7 rounded-full bg-editorial-amber" />

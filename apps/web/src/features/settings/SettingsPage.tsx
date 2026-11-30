@@ -265,7 +265,7 @@ export function SettingsPage() {
 
   return (
     <div className="editorial-scroll h-full overflow-y-auto bg-background">
-      <div className="mx-auto max-w-[940px] px-4 pt-4 pb-12 md:px-8 md:py-8">
+      <div className="mx-auto max-w-[940px] pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] md:px-8 md:py-8">
         {/* Top Utility Navigation */}
         <div className="mb-5 flex items-center justify-between gap-3 md:mb-7">
           <button

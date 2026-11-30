@@ -26,6 +26,14 @@ import {
   rangeToViewportRect,
   type ReaderFoliateAnnotation,
 } from "./foliate-adapter";
+import { MobileSelectionHandles } from "./MobileSelectionHandles";
+import {
+  MOBILE_CUSTOM_SELECTION_CLASS,
+  createAndroidCustomSelectionController,
+  shouldUseCustomMobileSelection,
+  type MobileSelectionController,
+  type MobileSelectionHandlesState,
+} from "./mobile-selection";
 import {
   createTrackpadPageTurner,
   hasActiveSelection,
@@ -199,6 +207,9 @@ export const EpubReaderSurface = forwardRef<
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mobileSelectionHandles, setMobileSelectionHandles] =
+    useState<MobileSelectionHandlesState | null>(null);
+  const mobileSelectionRef = useRef<MobileSelectionController | null>(null);
   const syncedAnnotationsRef = useRef<Map<string, ReaderFoliateAnnotation>>(new Map());
 
   const enqueueNav = (task: () => Promise<void>) => {
@@ -210,16 +221,19 @@ export const EpubReaderSurface = forwardRef<
   useImperativeHandle(ref, () => ({
     prev: () =>
       enqueueNav(async () => {
+        mobileSelectionRef.current?.clear();
         onSelectRef.current(null);
         await viewRef.current?.prev();
       }),
     next: () =>
       enqueueNav(async () => {
+        mobileSelectionRef.current?.clear();
         onSelectRef.current(null);
         await viewRef.current?.next();
       }),
     goTo: (target) =>
       enqueueNav(async () => {
+        mobileSelectionRef.current?.clear();
         onSelectRef.current(null);
         const view = viewRef.current;
         if (!view) return;
@@ -249,6 +263,7 @@ export const EpubReaderSurface = forwardRef<
         .slice(0, 14_000);
     },
     clearSelection: () => {
+      mobileSelectionRef.current?.clear();
       viewRef.current?.deselect?.();
       for (const content of getFoliateContents(viewRef.current)) {
         content.doc?.getSelection()?.removeAllRanges();
@@ -330,11 +345,43 @@ export const EpubReaderSurface = forwardRef<
             docCleanups.delete(prevDoc);
           }
 
+          const useCustomAndroidSelection = shouldUseCustomMobileSelection(doc);
+          let customSelection: MobileSelectionController | null = null;
+          if (useCustomAndroidSelection) {
+            doc.documentElement.classList.add(MOBILE_CUSTOM_SELECTION_CLASS);
+            customSelection = createAndroidCustomSelectionController({
+              view,
+              doc,
+              index,
+              bookChapterFallback: book.currentChapter || "",
+              getSurface: () => surfaceRef.current,
+              getPreferences: () => prefsRef.current,
+              onSelect: (sel) => onSelectRef.current(sel),
+              onHandlesChange: (handles) => setMobileSelectionHandles(handles),
+            });
+            mobileSelectionRef.current = customSelection;
+          } else {
+            mobileSelectionRef.current = null;
+            setMobileSelectionHandles(null);
+          }
+
           let suppressTapUntil = 0;
           let touchStartX = 0;
           let touchStartY = 0;
+          let touchViewportX = 0;
+          let touchViewportY = 0;
+          let holdTimer: number | null = null;
+          let selectionDebounceTimer: number | null = null;
+
+          const clearHoldTimer = () => {
+            if (holdTimer !== null) {
+              window.clearTimeout(holdTimer);
+              holdTimer = null;
+            }
+          };
 
           const emitSelection = () => {
+            if (useCustomAndroidSelection) return;
             const sel = doc.getSelection();
             if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
               onSelectRef.current(null);
@@ -357,32 +404,115 @@ export const EpubReaderSurface = forwardRef<
             });
           };
 
-          const handleMouseUp = () => window.setTimeout(emitSelection, 10);
+          const handleMouseUp = () => {
+            if (useCustomAndroidSelection) return;
+            window.setTimeout(emitSelection, 10);
+          };
+
           const handleTouchStart = (e: TouchEvent) => {
+            clearHoldTimer();
             const touch = e.changedTouches[0];
             if (!touch) return;
             touchStartX = touch.screenX;
             touchStartY = touch.screenY;
+            const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect();
+            touchViewportX = (frameRect?.left ?? 0) + touch.clientX;
+            touchViewportY = (frameRect?.top ?? 0) + touch.clientY;
+
+            if (useCustomAndroidSelection && customSelection && e.touches.length === 1) {
+              const target = e.target;
+              if (isBlockedReaderTarget(target)) return;
+              holdTimer = window.setTimeout(() => {
+                holdTimer = null;
+                const renderer = view.renderer as unknown as {
+                  cancelTouchPaging?: () => void;
+                };
+                renderer?.cancelTouchPaging?.();
+                const started = customSelection?.beginAtViewportPoint(
+                  touchViewportX,
+                  touchViewportY,
+                );
+                if (started) {
+                  suppressTapUntil = performance.now() + 550;
+                }
+              }, 360);
+            }
           };
+
           const handleTouchMove = (e: TouchEvent) => {
             const touch = e.changedTouches[0];
             if (!touch) return;
             const dx = Math.abs(touch.screenX - touchStartX);
             const dy = Math.abs(touch.screenY - touchStartY);
             if (dx >= 10 || dy >= 10) {
+              clearHoldTimer();
               suppressTapUntil = performance.now() + 450;
             }
           };
-          const handleTouchEnd = () => window.setTimeout(emitSelection, 120);
+
+          const handleTouchEnd = () => {
+            clearHoldTimer();
+            if (!useCustomAndroidSelection) {
+              window.setTimeout(emitSelection, 120);
+            }
+          };
+
+          const handleTouchCancel = () => {
+            clearHoldTimer();
+          };
+
+          const handleContextMenu = (e: Event) => {
+            if (!compactRef.current && !useCustomAndroidSelection) return;
+            e.preventDefault();
+            clearHoldTimer();
+            if (useCustomAndroidSelection && customSelection) {
+              e.stopImmediatePropagation();
+              if (!customSelection.hasSelection()) {
+                const renderer = view.renderer as unknown as {
+                  cancelTouchPaging?: () => void;
+                };
+                renderer?.cancelTouchPaging?.();
+                const started = customSelection.beginAtViewportPoint(
+                  touchViewportX,
+                  touchViewportY,
+                );
+                if (started) suppressTapUntil = performance.now() + 550;
+              }
+            }
+          };
+
           const handleSelectionChange = () => {
+            if (useCustomAndroidSelection) {
+              // Scrub any stray native selection so Android OS ActionMode never appears
+              const sel = doc.getSelection();
+              if (sel?.rangeCount) sel.removeAllRanges();
+              return;
+            }
             const sel = doc.getSelection();
             if (!sel || sel.isCollapsed) {
+              if (selectionDebounceTimer !== null) {
+                window.clearTimeout(selectionDebounceTimer);
+                selectionDebounceTimer = null;
+              }
               onSelectRef.current(null);
+            } else {
+              if (selectionDebounceTimer !== null) {
+                window.clearTimeout(selectionDebounceTimer);
+              }
+              selectionDebounceTimer = window.setTimeout(() => {
+                selectionDebounceTimer = null;
+                emitSelection();
+              }, 140);
             }
           };
 
           // Tap-zone detection for native mobile immersive reading (ignores swipes, selections & links)
           const handleClick = (e: MouseEvent) => {
+            if (useCustomAndroidSelection && customSelection?.hasSelection()) {
+              if (performance.now() < suppressTapUntil) return;
+              customSelection.clear();
+              return;
+            }
             if (!compactRef.current) return;
             if (performance.now() < suppressTapUntil) return;
             if (isBlockedReaderTarget(e.target)) return;
@@ -413,16 +543,29 @@ export const EpubReaderSurface = forwardRef<
           doc.addEventListener("touchstart", handleTouchStart, { passive: true });
           doc.addEventListener("touchmove", handleTouchMove, { passive: true });
           doc.addEventListener("touchend", handleTouchEnd);
+          doc.addEventListener("touchcancel", handleTouchCancel);
+          doc.addEventListener("contextmenu", handleContextMenu);
           doc.addEventListener("selectionchange", handleSelectionChange);
           doc.addEventListener("click", handleClick);
           doc.addEventListener("keydown", handleKeyDown);
           doc.addEventListener("wheel", trackpad.handleWheel, { passive: false });
 
           docCleanups.set(doc, () => {
+            clearHoldTimer();
+            if (selectionDebounceTimer !== null) {
+              window.clearTimeout(selectionDebounceTimer);
+              selectionDebounceTimer = null;
+            }
+            customSelection?.clear();
+            if (mobileSelectionRef.current === customSelection) {
+              mobileSelectionRef.current = null;
+            }
             doc.removeEventListener("mouseup", handleMouseUp);
             doc.removeEventListener("touchstart", handleTouchStart);
             doc.removeEventListener("touchmove", handleTouchMove);
             doc.removeEventListener("touchend", handleTouchEnd);
+            doc.removeEventListener("touchcancel", handleTouchCancel);
+            doc.removeEventListener("contextmenu", handleContextMenu);
             doc.removeEventListener("selectionchange", handleSelectionChange);
             doc.removeEventListener("click", handleClick);
             doc.removeEventListener("keydown", handleKeyDown);
@@ -516,6 +659,7 @@ export const EpubReaderSurface = forwardRef<
     for (const content of getFoliateContents(view)) {
       content.overlayer?.redraw();
     }
+    mobileSelectionRef.current?.redraw();
   }, [preferences, compactLayout]);
 
   useEffect(() => {
@@ -562,6 +706,13 @@ export const EpubReaderSurface = forwardRef<
       }}
     >
       <div ref={hostRef} className="size-full" />
+
+      {mobileSelectionHandles && (
+        <MobileSelectionHandles
+          handles={mobileSelectionHandles}
+          controllerRef={mobileSelectionRef}
+        />
+      )}
 
       {loading && (
         <div

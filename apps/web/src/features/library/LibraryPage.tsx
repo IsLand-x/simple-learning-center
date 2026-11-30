@@ -374,7 +374,7 @@ export function LibraryPage() {
         </div>
       )}
 
-      <div className="mx-auto max-w-[1280px] px-4 pt-4 pb-12 md:px-10 md:pt-8 md:pb-16">
+      <div className="mx-auto max-w-[1280px] pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(3rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] md:px-10 md:pt-8 md:pb-16">
         {/* Top Masthead */}
         <header className="flex h-11 items-center justify-between gap-3">
           {mobileSearchOpen ? (

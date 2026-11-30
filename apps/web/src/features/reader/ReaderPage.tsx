@@ -159,8 +159,8 @@ export function ReaderPage() {
   const mobileDrawerOpen = useUiStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen);
 
-  // Mobile immersive chrome toggle (auto-hides gently shortly after opening or when turning pages)
-  const [mobileChromeVisible, setMobileChromeVisible] = useState(true);
+  // Mobile immersive chrome toggle (starts hidden so bottom bar never obscures text; tap center or footer to toggle)
+  const [mobileChromeVisible, setMobileChromeVisible] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tocFilter, setTocFilter] = useState("");
@@ -213,14 +213,10 @@ export function ReaderPage() {
   } | null>(null);
   const [pendingQuote, setPendingQuote] = useState<ChatQuote | null>(null);
 
-  // Auto-hide mobile top/bottom chrome briefly after opening book for pure reading immersion
+  // Reset mobile chrome hidden when switching books so text is immediately unobstructed
   useEffect(() => {
     if (!isMobile) return;
-    setMobileChromeVisible(true);
-    const timer = window.setTimeout(() => {
-      setMobileChromeVisible(false);
-    }, 1800);
-    return () => window.clearTimeout(timer);
+    setMobileChromeVisible(false);
   }, [bookId, isMobile]);
 
   // Smoothly scroll active chapter into center when TOC opens
@@ -758,6 +754,9 @@ export function ReaderPage() {
       style={{
         backgroundColor: resolvedStyle.paperColor,
         color: resolvedStyle.textColor,
+        paddingTop: isMobile ? "env(safe-area-inset-top, 0px)" : undefined,
+        paddingLeft: isMobile ? "env(safe-area-inset-left, 0px)" : undefined,
+        paddingRight: isMobile ? "env(safe-area-inset-right, 0px)" : undefined,
       }}
     >
       {/* Desktop Paper-Blended Minimal Top Bar */}
@@ -834,12 +833,12 @@ export function ReaderPage() {
         </header>
       )}
 
-      {/* Mobile Floating Top Bar (tap center to toggle) */}
+      {/* Mobile Floating Top Bar (tap center or footer to toggle) */}
       {isMobile && (
         <header
           style={paperChromeStyle}
           className={cn(
-            "safe-pt fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b px-2.5 pb-2 pt-2 backdrop-blur-md transition-all duration-200",
+            "fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-2 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] backdrop-blur-md transition-all duration-200",
             mobileChromeVisible
               ? "translate-y-0 opacity-100"
               : "pointer-events-none -translate-y-full opacity-0",
@@ -949,7 +948,7 @@ export function ReaderPage() {
 
       {/* Jump-Back Floating Return Pill (after non-sequential TOC/search/highlight/scrubber jump) */}
       {jumpBack && !selection && !commentDraft && (
-        <div className="animate-editorial-pop absolute bottom-10 left-4 z-20 flex items-center gap-1 rounded-full bg-popover/95 py-1 pl-3 pr-1.5 text-xs text-popover-foreground shadow-[0_8px_24px_-4px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] backdrop-blur-md dark:ring-white/[0.12]">
+        <div className="animate-editorial-pop absolute bottom-[calc(44px+env(safe-area-inset-bottom,0px))] left-4 z-20 flex items-center gap-1 rounded-full bg-popover/95 py-1 pl-3 pr-1.5 text-xs text-popover-foreground shadow-[0_8px_24px_-4px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] backdrop-blur-md dark:ring-white/[0.12]">
           <button
             type="button"
             onClick={() => {
@@ -974,10 +973,16 @@ export function ReaderPage() {
         </div>
       )}
 
-      {/* Whisper-quiet Editorial Footer + Hover Interactive Progress Scrubber (Desktop) */}
+      {/* Whisper-quiet Editorial Footer + Hover Interactive Progress Scrubber (Desktop) / Tap-to-Open Toolbar (Mobile) */}
       <footer
         style={{ color: resolvedStyle.mutedTextColor }}
-        className="group/footer safe-pb relative flex h-8 shrink-0 items-center justify-between px-5 text-[11px] select-none"
+        onClick={() => {
+          if (isMobile && !selection) setMobileChromeVisible((v) => !v);
+        }}
+        className={cn(
+          "group/footer relative flex min-h-[30px] shrink-0 items-center justify-between px-5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom,0px))] text-[11px] select-none",
+          isMobile && "cursor-pointer",
+        )}
       >
         {/* Ultra-thin amber hairline progress indicator */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-current/8">
@@ -1019,12 +1024,12 @@ export function ReaderPage() {
         </span>
       </footer>
 
-      {/* Mobile Floating Bottom Dock (tap center to toggle) */}
+      {/* Mobile Floating Bottom Dock (tap center or footer to toggle; never blocks reading by default) */}
       {isMobile && (
         <div
           style={paperChromeStyle}
           className={cn(
-            "safe-pb fixed inset-x-0 bottom-0 z-20 border-t px-4 pt-2.5 pb-1 backdrop-blur-md transition-all duration-200",
+            "fixed inset-x-0 bottom-0 z-20 border-t pt-2.5 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] backdrop-blur-md transition-all duration-200",
             mobileChromeVisible && !selection
               ? "translate-y-0 opacity-100"
               : "pointer-events-none translate-y-full opacity-0",
@@ -1208,7 +1213,7 @@ export function ReaderPage() {
               onClick={() => setMobileTocOpen(false)}
             >
               <aside
-                className="animate-editorial-drawer-left safe-pt safe-pb flex h-full w-[min(84vw,330px)] flex-col bg-background shadow-2xl"
+                className="animate-editorial-drawer-left flex h-full w-[min(84vw,330px)] flex-col bg-background pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center gap-3 border-b border-border/60 p-4">
@@ -1280,7 +1285,7 @@ export function ReaderPage() {
                       ? "none"
                       : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
                 }}
-                className="animate-editorial-sheet safe-pb flex h-[88dvh] flex-col overflow-hidden rounded-t-2xl bg-background shadow-2xl"
+                className="animate-editorial-sheet flex h-[min(88dvh,calc(100dvh-env(safe-area-inset-top,0px)-12px))] flex-col overflow-hidden rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom,0px)] shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div

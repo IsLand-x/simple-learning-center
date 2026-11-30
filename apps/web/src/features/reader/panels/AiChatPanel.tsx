@@ -599,7 +599,7 @@ export function AiChatPanel({
       </div>
 
       {/* Unified Tactile Composer */}
-      <div className="safe-pb shrink-0 border-t border-border/55 bg-background px-3 py-2.5">
+      <div className="shrink-0 border-t border-border/55 bg-background px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
         <div className="rounded-2xl border border-border/80 bg-card/75 px-3 pt-2.5 pb-2 transition-colors focus-within:border-foreground/35">
           {pendingQuote && (
             <div className="mb-2 flex items-start justify-between gap-2 rounded-r-md border-l-2 border-editorial-amber/80 bg-editorial-amber-soft/50 px-2.5 py-1.5 text-xs">

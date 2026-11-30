@@ -156,6 +156,38 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Custom Android mobile selection teardrop drag handles */
+.mobile-selection-handle {
+  border: 0;
+  color: var(--editorial-amber);
+}
+.mobile-selection-handle:active {
+  cursor: grabbing;
+}
+.mobile-selection-handle::before,
+.mobile-selection-handle::after {
+  position: absolute;
+  left: 50%;
+  display: block;
+  content: "";
+  background: currentColor;
+  transform: translateX(-50%);
+}
+.mobile-selection-handle::before {
+  top: 20px;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+}
+.mobile-selection-handle::after {
+  top: 29px;
+  width: 17px;
+  height: 17px;
+  border: 2px solid color-mix(in srgb, white 78%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 28%);
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }

@@ -89,7 +89,8 @@ export const DemoBookSurface = forwardRef<
   }));
 
   useEffect(() => {
-    const handleMouseUp = () => {
+    let debounceTimer: number | null = null;
+    const emitSelection = () => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
       const anchor = sel.anchorNode;
@@ -105,8 +106,19 @@ export const DemoBookSurface = forwardRef<
         rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       });
     };
-    document.addEventListener("mouseup", handleMouseUp);
-    return () => document.removeEventListener("mouseup", handleMouseUp);
+    const handleSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(emitSelection, 140);
+    };
+    document.addEventListener("mouseup", emitSelection);
+    document.addEventListener("selectionchange", handleSelectionChange);
+    return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      document.removeEventListener("mouseup", emitSelection);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+    };
   }, [chapter, chapterIndex, onSelectText]);
 
   useEffect(() => {
@@ -149,7 +161,7 @@ export const DemoBookSurface = forwardRef<
   return (
     <div
       ref={containerRef}
-      className="h-full overflow-y-auto overscroll-x-none px-6 py-10 md:px-14"
+      className="h-full overflow-y-auto overscroll-x-none px-6 pt-8 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:px-14 md:py-10"
       style={{
         backgroundColor: style.paperColor,
         color: style.textColor,

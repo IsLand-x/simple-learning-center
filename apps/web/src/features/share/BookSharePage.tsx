@@ -62,7 +62,7 @@ export function BookSharePage() {
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/60 to-background" />
       </div>
 
-      <main className="relative mx-auto max-w-[720px] px-6 pt-12 pb-20 sm:pt-16">
+      <main className="relative mx-auto max-w-[720px] pt-[calc(3rem+env(safe-area-inset-top,0px))] pb-[calc(5rem+env(safe-area-inset-bottom,0px))] pl-[max(1.5rem,env(safe-area-inset-left,0px))] pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-16">
         {/* Literary Hero */}
         <div className="flex flex-col items-center gap-7 text-center sm:flex-row sm:items-start sm:gap-9 sm:text-left">
           <div className="w-40 shrink-0 sm:w-44">
