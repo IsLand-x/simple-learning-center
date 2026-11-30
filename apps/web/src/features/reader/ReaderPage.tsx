@@ -9,27 +9,27 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookMarked,
-  Bot,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Copy,
   Highlighter,
-  Image as ImageIcon,
   List,
   MessageSquare,
-  MessagesSquare,
-  Network,
   PanelLeft,
+  PanelRight,
   Search,
   Sparkles,
   Trash2,
+  Type,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { BookCover } from "@/components/BookCover";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -44,6 +44,7 @@ import {
   useUpdatePreferencesMutation,
 } from "@/hooks/useQueries";
 import { api } from "@/lib/api";
+import { resolveReaderStyle } from "@/lib/reader-themes";
 import { cn } from "@/lib/utils";
 import { useUiStore, type ReaderRightPanelTab } from "@/stores/ui-store";
 import { DemoBookSurface } from "./DemoBookSurface";
@@ -61,36 +62,38 @@ import { DiscussionsPanel } from "./panels/DiscussionsPanel";
 import { ResourcesPanel, SearchPanel, TrajectoryPanel } from "./panels/ExtraPanels";
 import { MindMapPanel } from "./panels/MindMapPanel";
 
-const ACTIVITY_ITEMS: Array<{
-  id: ReaderRightPanelTab;
-  label: string;
-  icon: typeof Bot;
-}> = [
-  { id: "ai", label: "AI", icon: Bot },
-  { id: "highlights", label: "高亮", icon: Highlighter },
-  { id: "comments", label: "评论", icon: MessageSquare },
-  { id: "glossary", label: "术语", icon: BookMarked },
-  { id: "discussions", label: "讨论", icon: MessagesSquare },
-  { id: "mindmap", label: "导图", icon: Network },
-  { id: "resources", label: "图示", icon: ImageIcon },
-  { id: "search", label: "检索", icon: Search },
-  { id: "trajectory", label: "轨迹", icon: Clock },
-];
+type StudioGroup = "ai" | "annotations" | "notes" | "more";
+
+function groupForTab(tab: ReaderRightPanelTab | null): StudioGroup {
+  if (!tab || tab === "ai") return "ai";
+  if (tab === "highlights" || tab === "comments" || tab === "glossary") return "annotations";
+  if (tab === "discussions" || tab === "mindmap" || tab === "resources") return "notes";
+  return "more";
+}
 
 function TocTree({
   items,
   currentChapter,
+  filter,
   depth = 0,
   onSelect,
 }: {
   items: TocItem[];
   currentChapter: string;
+  filter: string;
   depth?: number;
   onSelect: (href: string) => void;
 }) {
+  const q = filter.trim().toLowerCase();
   return (
     <ul className="space-y-0.5">
       {items.map((item) => {
+        const subMatch = item.subitems?.length
+          ? JSON.stringify(item.subitems).toLowerCase().includes(q)
+          : false;
+        const selfMatch = !q || item.label.toLowerCase().includes(q);
+        if (!selfMatch && !subMatch) return null;
+
         const active =
           Boolean(currentChapter) &&
           item.label.trim().toLowerCase() === currentChapter.trim().toLowerCase();
@@ -99,12 +102,12 @@ function TocTree({
             <button
               type="button"
               onClick={() => item.href && onSelect(item.href)}
-              style={{ paddingLeft: `${10 + depth * 12}px` }}
+              style={{ paddingLeft: `${12 + depth * 14}px` }}
               className={cn(
-                "relative flex w-full cursor-pointer items-center rounded-md py-1.5 pr-2.5 text-left text-[13px] leading-snug transition-colors",
+                "relative flex w-full cursor-pointer items-center rounded-md py-2 pr-3 text-left text-[13px] leading-snug transition-colors",
                 active
-                  ? "bg-foreground/[0.06] font-medium text-foreground before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-[#2383e2]"
-                  : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+                  ? "bg-foreground/[0.06] font-medium text-foreground before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[2.5px] before:rounded-full before:bg-editorial-amber"
+                  : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground",
               )}
             >
               <span className="truncate">{item.label}</span>
@@ -113,6 +116,7 @@ function TocTree({
               <TocTree
                 items={item.subitems}
                 currentChapter={currentChapter}
+                filter={filter}
                 depth={depth + 1}
                 onSelect={onSelect}
               />
@@ -150,7 +154,12 @@ export function ReaderPage() {
   const mobileDrawerOpen = useUiStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen);
 
-  // Server queries
+  // Mobile immersive chrome toggle (starts visible briefly, tap center to hide/show)
+  const [mobileChromeVisible, setMobileChromeVisible] = useState(true);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [tocFilter, setTocFilter] = useState("");
+
+  // Queries
   const bookQuery = useBookQuery(bookId);
   const highlightsQuery = useHighlightsQuery(bookId);
   const discussionsQuery = useDiscussionsQuery(bookId);
@@ -167,8 +176,9 @@ export function ReaderPage() {
   const resources = resourcesQuery.data ?? [];
   const readerPrefs: ReaderPreferences =
     prefsQuery.data?.readerPreferences ?? DEFAULT_READER_PREFERENCES;
+  const resolvedStyle = resolveReaderStyle(readerPrefs);
 
-  // Ephemeral UI state
+  // Ephemeral states
   const [liveProgress, setLiveProgress] = useState<ReaderLocationUpdate | null>(null);
   const [selection, setSelection] = useState<ReaderSelectionEvent | null>(null);
   const [clickedHighlight, setClickedHighlight] = useState<ReaderHighlightClickEvent | null>(null);
@@ -212,12 +222,11 @@ export function ReaderPage() {
     };
   }, []);
 
-  // Reading session duration tracker (persists every 60s and on unmount)
+  // Reading duration tracker
   useEffect(() => {
     if (!bookId) return;
     const sessionId = crypto.randomUUID();
     const startedAt = Date.now();
-
     const flush = () => {
       const endedAt = Date.now();
       const durationMs = endedAt - startedAt;
@@ -226,7 +235,6 @@ export function ReaderPage() {
         .saveReadingSession(bookId, { id: sessionId, startedAt, endedAt, durationMs })
         .catch(() => undefined);
     };
-
     const interval = window.setInterval(flush, 60_000);
     return () => {
       window.clearInterval(interval);
@@ -234,7 +242,7 @@ export function ReaderPage() {
     };
   }, [bookId]);
 
-  // Global keyboard shortcuts (when not typing in inputs)
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -356,7 +364,7 @@ export function ReaderPage() {
       api.subscribeAiJob(job.id, (snap) => {
         if (snap.status === "completed") {
           void qc.invalidateQueries({ queryKey: queryKeys.highlights(bookId) });
-          toast.success("术语已收录到术语表", { id: "term-lookup" });
+          toast.success("术语已收录到批注 · 术语表", { id: "term-lookup" });
           setActiveRightPanel("glossary");
           if (isMobile) setMobileDrawerOpen(true);
         } else if (snap.status === "failed") {
@@ -374,90 +382,223 @@ export function ReaderPage() {
 
   const currentChapter = liveProgress?.currentChapter ?? book?.currentChapter ?? "";
   const currentPercent = Math.round(liveProgress?.progress ?? book?.progress ?? 0);
+  const currentTab: ReaderRightPanelTab = activeRightPanel ?? "ai";
+  const activeGroup = groupForTab(currentTab);
 
-  const rightPanelContent = useMemo(() => {
-    if (!book || !activeRightPanel) return null;
-    if (activeRightPanel === "ai") {
-      return (
-        <AiChatPanel
-          book={book}
-          pendingQuote={pendingQuote}
-          onClearQuote={() => setPendingQuote(null)}
-          getCurrentVisibleText={() => surfaceRef.current?.getCurrentVisibleText() ?? ""}
-        />
-      );
-    }
-    if (
-      activeRightPanel === "highlights" ||
-      activeRightPanel === "comments" ||
-      activeRightPanel === "glossary"
-    ) {
-      return (
-        <AnnotationsPanel
-          bookId={book.id}
-          mode={activeRightPanel}
-          highlights={highlights}
-          onJumpToCfi={(cfi) => {
-            void surfaceRef.current?.goTo(cfi);
-            if (isMobile) setMobileDrawerOpen(false);
-          }}
-        />
-      );
-    }
-    if (activeRightPanel === "discussions") {
-      return (
-        <DiscussionsPanel
-          bookId={book.id}
-          discussions={discussions}
-          onJumpToCfi={(cfi) => {
-            void surfaceRef.current?.goTo(cfi);
-            if (isMobile) setMobileDrawerOpen(false);
-          }}
-        />
-      );
-    }
-    if (activeRightPanel === "mindmap") {
-      return (
-        <MindMapPanel
-          book={book}
-          onJumpToTarget={(target) => {
-            void surfaceRef.current?.goTo(target);
-            if (isMobile) setMobileDrawerOpen(false);
-          }}
-        />
-      );
-    }
-    if (activeRightPanel === "resources") {
-      return <ResourcesPanel bookId={book.id} resources={resources} />;
-    }
-    if (activeRightPanel === "search") {
-      return (
-        <SearchPanel
-          bookId={book.id}
-          onJumpToTarget={(target) => {
-            void surfaceRef.current?.goTo(target);
-            if (isMobile) setMobileDrawerOpen(false);
-          }}
-        />
-      );
-    }
-    return <TrajectoryPanel sessions={sessions} />;
+  // Studio Drawer Body (shared cleanly between desktop docked panel and mobile Bottom Sheet)
+  const studioDrawerContent = useMemo(() => {
+    if (!book) return null;
+
+    const selectGroup = (group: StudioGroup) => {
+      if (group === "ai") setActiveRightPanel("ai");
+      else if (group === "annotations") setActiveRightPanel("highlights");
+      else if (group === "notes") setActiveRightPanel("discussions");
+      else setActiveRightPanel("search");
+    };
+
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
+        {/* Top 4-Dimension Segmented Studio Header */}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/65 px-3">
+          <div className="flex items-center gap-4">
+            {(
+              [
+                { id: "ai", label: "伴读" },
+                { id: "annotations", label: "批注", count: highlights.length },
+                { id: "notes", label: "笔记", count: discussions.length },
+                { id: "more", label: "工具" },
+              ] as const
+            ).map((g) => {
+              const active = activeGroup === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => selectGroup(g.id)}
+                  className={cn(
+                    "relative flex h-11 cursor-pointer items-center gap-1 text-[13px] transition-colors",
+                    active
+                      ? "font-medium text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span>{g.label}</span>
+                  {"count" in g && g.count > 0 && (
+                    <span className="text-[10.5px] tabular-nums opacity-60">{g.count}</span>
+                  )}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-foreground" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {!isMobile && (
+            <button
+              type="button"
+              title="收起工作台"
+              aria-label="收起工作台"
+              onClick={() => setActiveRightPanel(null)}
+              className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Optional Sub-Tabs for Grouped Dimensions */}
+        {activeGroup === "annotations" && (
+          <div className="flex shrink-0 items-center gap-1 border-b border-border/50 px-3 py-1.5">
+            {(
+              [
+                { id: "highlights", label: "高亮" },
+                { id: "comments", label: "评论" },
+                { id: "glossary", label: "术语" },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setActiveRightPanel(sub.id)}
+                className={cn(
+                  "h-7 cursor-pointer rounded-full px-3 text-xs transition-colors",
+                  currentTab === sub.id
+                    ? "bg-foreground text-background font-medium"
+                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                )}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeGroup === "notes" && (
+          <div className="flex shrink-0 items-center gap-1 border-b border-border/50 px-3 py-1.5">
+            {(
+              [
+                { id: "discussions", label: "讨论" },
+                { id: "mindmap", label: "导图" },
+                { id: "resources", label: "图示" },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setActiveRightPanel(sub.id)}
+                className={cn(
+                  "h-7 cursor-pointer rounded-full px-3 text-xs transition-colors",
+                  currentTab === sub.id
+                    ? "bg-foreground text-background font-medium"
+                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                )}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeGroup === "more" && (
+          <div className="flex shrink-0 items-center gap-1 border-b border-border/50 px-3 py-1.5">
+            {(
+              [
+                { id: "search", label: "全书检索" },
+                { id: "trajectory", label: "阅读轨迹" },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setActiveRightPanel(sub.id)}
+                className={cn(
+                  "h-7 cursor-pointer rounded-full px-3 text-xs transition-colors",
+                  currentTab === sub.id
+                    ? "bg-foreground text-background font-medium"
+                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                )}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Active Panel Content */}
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {currentTab === "ai" && (
+            <AiChatPanel
+              book={book}
+              pendingQuote={pendingQuote}
+              onClearQuote={() => setPendingQuote(null)}
+              getCurrentVisibleText={() => surfaceRef.current?.getCurrentVisibleText() ?? ""}
+            />
+          )}
+          {(currentTab === "highlights" ||
+            currentTab === "comments" ||
+            currentTab === "glossary") && (
+            <AnnotationsPanel
+              bookId={book.id}
+              mode={currentTab}
+              highlights={highlights}
+              onJumpToCfi={(cfi) => {
+                void surfaceRef.current?.goTo(cfi);
+                if (isMobile) setMobileDrawerOpen(false);
+              }}
+            />
+          )}
+          {currentTab === "discussions" && (
+            <DiscussionsPanel
+              bookId={book.id}
+              discussions={discussions}
+              onJumpToCfi={(cfi) => {
+                void surfaceRef.current?.goTo(cfi);
+                if (isMobile) setMobileDrawerOpen(false);
+              }}
+            />
+          )}
+          {currentTab === "mindmap" && (
+            <MindMapPanel
+              book={book}
+              onJumpToTarget={(target) => {
+                void surfaceRef.current?.goTo(target);
+                if (isMobile) setMobileDrawerOpen(false);
+              }}
+            />
+          )}
+          {currentTab === "resources" && <ResourcesPanel bookId={book.id} resources={resources} />}
+          {currentTab === "search" && (
+            <SearchPanel
+              bookId={book.id}
+              onJumpToTarget={(target) => {
+                void surfaceRef.current?.goTo(target);
+                if (isMobile) setMobileDrawerOpen(false);
+              }}
+            />
+          )}
+          {currentTab === "trajectory" && <TrajectoryPanel sessions={sessions} />}
+        </div>
+      </div>
+    );
   }, [
     book,
-    activeRightPanel,
+    activeGroup,
+    currentTab,
     pendingQuote,
     highlights,
     discussions,
     resources,
     sessions,
     isMobile,
+    setActiveRightPanel,
     setMobileDrawerOpen,
   ]);
 
   if (bookQuery.isLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-background p-8">
-        <div className="w-64 space-y-3">
+        <div className="w-60 space-y-3">
           <Skeleton className="h-5 w-3/4" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-2/3" />
@@ -469,7 +610,7 @@ export function ReaderPage() {
   if (bookQuery.isError || !book) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-background p-6 text-center">
-        <p className="text-sm font-medium">找不到该书籍或已删除</p>
+        <p className="font-editorial-serif text-base font-medium">找不到该书籍或已删除</p>
         <Button variant="outline" size="sm" onClick={() => navigate("/")}>
           返回书架
         </Button>
@@ -477,46 +618,123 @@ export function ReaderPage() {
     );
   }
 
-  const readerCore = (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background">
-      {/* Top Reader Bar (44px desktop / 52px mobile) */}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar/60 px-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="返回书架"
-            aria-label="返回书架"
-            onClick={() => navigate("/")}
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
-          {!isMobile && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
+  // Seamless paper-integrated header style
+  const paperChromeStyle = {
+    backgroundColor: resolvedStyle.paperColor,
+    color: resolvedStyle.textColor,
+    borderColor: resolvedStyle.isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)",
+  };
+
+  const readerCanvas = (
+    <div
+      className="relative flex h-full min-w-0 flex-col overflow-hidden"
+      style={{
+        backgroundColor: resolvedStyle.paperColor,
+        color: resolvedStyle.textColor,
+      }}
+    >
+      {/* Desktop Paper-Blended Minimal Top Bar */}
+      {!isMobile && (
+        <header
+          style={paperChromeStyle}
+          className="flex h-11 shrink-0 items-center justify-between gap-3 border-b px-3 transition-colors"
+        >
+          <div className="flex min-w-0 items-center gap-1">
+            <button
+              type="button"
+              title="返回书架"
+              aria-label="返回书架"
+              onClick={() => navigate("/")}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-md opacity-70 transition-all hover:bg-current/8 hover:opacity-100"
+            >
+              <ArrowLeft className="size-4" />
+            </button>
+            <button
+              type="button"
               title={tocOpen ? "收起目录" : "展开目录"}
               aria-label={tocOpen ? "收起目录" : "展开目录"}
               onClick={toggleTocOpen}
+              className={cn(
+                "flex size-8 cursor-pointer items-center justify-center rounded-md transition-all hover:bg-current/8",
+                tocOpen ? "opacity-100 bg-current/8" : "opacity-70 hover:opacity-100",
+              )}
             >
               <PanelLeft className="size-4" />
-            </Button>
-          )}
-          <span className="truncate text-[13.5px] font-medium text-foreground">{book.title}</span>
-          {currentChapter && (
-            <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-              · {currentChapter}
+            </button>
+            <span className="ml-1.5 truncate font-editorial-serif text-[14px] font-medium">
+              {book.title}
             </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <ReaderSettingsPopover
+              preferences={readerPrefs}
+              onChange={handlePreferencesChange}
+              triggerClassName="opacity-75 hover:opacity-100"
+            />
+            <button
+              type="button"
+              title="全书检索"
+              aria-label="全书检索"
+              onClick={() => setActiveRightPanel("search")}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-md opacity-70 transition-all hover:bg-current/8 hover:opacity-100"
+            >
+              <Search className="size-4" />
+            </button>
+            <button
+              type="button"
+              title={activeRightPanel ? "收起伴读工作台" : "打开伴读与批注"}
+              aria-label="伴读与批注"
+              onClick={() => toggleRightPanel()}
+              className={cn(
+                "flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-all hover:bg-current/8",
+                activeRightPanel ? "opacity-100 bg-current/8" : "opacity-75 hover:opacity-100",
+              )}
+            >
+              <PanelRight className="size-4" />
+              <span>伴读</span>
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Mobile Floating Top Bar (tap center to toggle) */}
+      {isMobile && (
+        <header
+          style={paperChromeStyle}
+          className={cn(
+            "safe-pt fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b px-2.5 pb-2 pt-2 backdrop-blur-md transition-all duration-200",
+            mobileChromeVisible
+              ? "translate-y-0 opacity-100"
+              : "pointer-events-none -translate-y-full opacity-0",
           )}
-        </div>
+        >
+          <button
+            type="button"
+            aria-label="返回书架"
+            onClick={() => navigate("/")}
+            className="flex size-10 cursor-pointer items-center justify-center rounded-full hover:bg-current/8"
+          >
+            <ArrowLeft className="size-5" />
+          </button>
+          <span className="min-w-0 flex-1 truncate text-center font-editorial-serif text-[14.5px] font-medium">
+            {book.title}
+          </span>
+          <button
+            type="button"
+            aria-label="全书检索"
+            onClick={() => {
+              setActiveRightPanel("search");
+              setMobileDrawerOpen(true);
+            }}
+            className="flex size-10 cursor-pointer items-center justify-center rounded-full hover:bg-current/8"
+          >
+            <Search className="size-[19px]" />
+          </button>
+        </header>
+      )}
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="text-xs tabular-nums text-muted-foreground">{currentPercent}%</span>
-          <ReaderSettingsPopover preferences={readerPrefs} onChange={handlePreferencesChange} />
-        </div>
-      </header>
-
-      {/* Main Surface */}
+      {/* Main Reading Canvas */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {book.kind === "demo" ? (
           <DemoBookSurface
@@ -550,169 +768,245 @@ export function ReaderPage() {
               setClickedHighlight(evt);
               setSelection(null);
             }}
+            onTapZone={(zone) => {
+              if (zone === "left") void surfaceRef.current?.prev();
+              else if (zone === "right") void surfaceRef.current?.next();
+              else setMobileChromeVisible((v) => !v);
+            }}
           />
         )}
 
-        {/* Desktop Subtle Prev/Next Footer Controls */}
+        {/* Desktop Invisible Edge Hover Page-Turn Zones (zero visual clutter at rest) */}
         {!isMobile && (
-          <div className="pointer-events-none absolute right-4 bottom-3 left-4 flex items-center justify-between">
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              className="pointer-events-auto opacity-75 shadow-xs hover:opacity-100"
-              title="上一页 (←)"
+          <>
+            <button
+              type="button"
               aria-label="上一页"
+              title="上一页 (←)"
               onClick={() => void surfaceRef.current?.prev()}
+              className="group absolute inset-y-8 left-0 z-10 flex w-14 cursor-pointer items-center justify-center opacity-0 transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
             >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              className="pointer-events-auto opacity-75 shadow-xs hover:opacity-100"
-              title="下一页 (→)"
+              <span className="flex size-9 items-center justify-center rounded-full bg-current/8 backdrop-blur-xs">
+                <ChevronLeft className="size-4" />
+              </span>
+            </button>
+            <button
+              type="button"
               aria-label="下一页"
+              title="下一页 (→)"
               onClick={() => void surfaceRef.current?.next()}
+              className="group absolute inset-y-8 right-0 z-10 flex w-14 cursor-pointer items-center justify-center opacity-0 transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
             >
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
+              <span className="flex size-9 items-center justify-center rounded-full bg-current/8 backdrop-blur-xs">
+                <ChevronRight className="size-4" />
+              </span>
+            </button>
+          </>
         )}
       </div>
 
-      {/* Mobile 4-button Reading Toolbar */}
+      {/* Whisper-quiet Editorial Footer */}
+      <footer
+        style={{ color: resolvedStyle.mutedTextColor }}
+        className="safe-pb flex h-7 shrink-0 items-center justify-between px-5 text-[11px] select-none opacity-75"
+      >
+        <span className="truncate max-w-[70%]">{currentChapter || book.title}</span>
+        <span className="tabular-nums">{currentPercent}%</span>
+      </footer>
+
+      {/* Mobile Floating Bottom Dock (tap center to toggle) */}
       {isMobile && (
-        <div className="safe-pb grid h-14 shrink-0 grid-cols-4 border-t border-border bg-sidebar/95">
-          <button
-            type="button"
-            onClick={() => setMobileTocOpen(true)}
-            className="flex cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground active:text-foreground"
-          >
-            <List className="size-[19px]" />
-            <span>目录</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void surfaceRef.current?.prev()}
-            className="flex cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground active:text-foreground"
-          >
-            <ChevronLeft className="size-[19px]" />
-            <span>上一页</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void surfaceRef.current?.next()}
-            className="flex cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground active:text-foreground"
-          >
-            <ChevronRight className="size-[19px]" />
-            <span>下一页</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!activeRightPanel) setActiveRightPanel("ai");
-              setMobileDrawerOpen(true);
-            }}
-            className="flex cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground active:text-foreground"
-          >
-            <Sparkles className="size-[19px]" />
-            <span>助手</span>
-          </button>
+        <div
+          style={paperChromeStyle}
+          className={cn(
+            "safe-pb fixed inset-x-0 bottom-0 z-20 border-t px-3 pt-2 pb-1 backdrop-blur-md transition-all duration-200",
+            mobileChromeVisible && !selection
+              ? "translate-y-0 opacity-100"
+              : "pointer-events-none translate-y-full opacity-0",
+          )}
+        >
+          <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] opacity-70">
+            <span className="truncate">{currentChapter || "正文"}</span>
+            <span className="tabular-nums">{currentPercent}%</span>
+          </div>
+          <div className="grid grid-cols-4">
+            <button
+              type="button"
+              onClick={() => setMobileTocOpen(true)}
+              className="flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] opacity-85 active:opacity-100"
+            >
+              <List className="size-[19px]" />
+              <span>目录</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileSettingsOpen(true)}
+              className="flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] opacity-85 active:opacity-100"
+            >
+              <Type className="size-[19px]" />
+              <span>排版</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveRightPanel("highlights");
+                setMobileDrawerOpen(true);
+              }}
+              className="flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] opacity-85 active:opacity-100"
+            >
+              <Highlighter className="size-[19px]" />
+              <span>批注</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveRightPanel("ai");
+                setMobileDrawerOpen(true);
+              }}
+              className="flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] opacity-85 active:opacity-100"
+            >
+              <Sparkles className="size-[19px]" />
+              <span>伴读</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
   );
 
+  // Selection toolbar coordinates (smart above/below flip on desktop; docked island on mobile!)
+  const desktopSelectionTop = selection
+    ? selection.rect.top < 100
+      ? selection.rect.top + selection.rect.height + 10
+      : selection.rect.top - 48
+    : 0;
+
+  // Fixed parentheses precedence bug for commentDraft positioning
+  const commentLeft = Math.min(
+    window.innerWidth - 336,
+    Math.max(
+      12,
+      commentDraft?.targetSelection?.rect.left ??
+        (commentDraft?.targetHighlight ? clickedHighlight?.rect.left : undefined) ??
+        24,
+    ),
+  );
+  const commentTop = Math.min(
+    window.innerHeight - 210,
+    Math.max(
+      60,
+      (commentDraft?.targetSelection?.rect.top ?? clickedHighlight?.rect.top ?? 120) + 28,
+    ),
+  );
+
   return (
     <div className="relative flex h-full w-full overflow-hidden bg-background">
-      {/* Desktop Resizable 3-pane Workbench */}
+      {/* Desktop Clean Resizable Layout (NO 52px side strip, NO outer AppShell sidebar) */}
       {!isMobile ? (
-        <>
-          <PanelGroup direction="horizontal" className="min-w-0 flex-1">
-            {tocOpen && (
-              <>
-                <Panel defaultSize={18} minSize={12} maxSize={28} order={1}>
-                  <aside className="flex h-full flex-col border-r border-border bg-sidebar/40">
-                    <div className="flex h-11 shrink-0 items-center border-b border-border px-3">
-                      <span className="text-[13px] font-medium text-foreground">目录</span>
+        <PanelGroup direction="horizontal" className="min-w-0 flex-1">
+          {tocOpen && (
+            <>
+              <Panel defaultSize={20} minSize={14} maxSize={30} order={1}>
+                <aside className="flex h-full flex-col border-r border-border/65 bg-sidebar/55">
+                  <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/55 px-3.5">
+                    <span className="text-[13px] font-medium text-foreground">目录</span>
+                    <button
+                      type="button"
+                      onClick={toggleTocOpen}
+                      aria-label="收起目录"
+                      className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                  {book.toc.length > 8 && (
+                    <div className="px-2.5 pt-2.5">
+                      <Input
+                        value={tocFilter}
+                        onChange={(e) => setTocFilter(e.target.value)}
+                        placeholder="筛选章节…"
+                        className="h-8 text-xs"
+                      />
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto p-2">
-                      {book.toc.length === 0 ? (
-                        <p className="p-4 text-center text-xs text-muted-foreground">暂无目录</p>
-                      ) : (
-                        <TocTree
-                          items={book.toc}
-                          currentChapter={currentChapter}
-                          onSelect={(href) => void surfaceRef.current?.goTo(href)}
-                        />
-                      )}
-                    </div>
-                  </aside>
-                </Panel>
-                <PanelResizeHandle className="w-[3px] cursor-col-resize bg-transparent transition-colors hover:bg-foreground/15" />
-              </>
-            )}
-
-            <Panel minSize={35} order={2}>
-              {readerCore}
-            </Panel>
-
-            {activeRightPanel && (
-              <>
-                <PanelResizeHandle className="w-[3px] cursor-col-resize bg-transparent transition-colors hover:bg-foreground/15" />
-                <Panel defaultSize={28} minSize={20} maxSize={48} order={3}>
-                  <div className="h-full border-l border-border">{rightPanelContent}</div>
-                </Panel>
-              </>
-            )}
-          </PanelGroup>
-
-          {/* Fixed 52px Right Activity Bar */}
-          <aside className="flex w-[52px] shrink-0 flex-col items-center gap-1 border-l border-border bg-sidebar p-1">
-            {ACTIVITY_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeRightPanel === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleRightPanel(item.id)}
-                  className={cn(
-                    "flex size-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md transition-colors",
-                    active
-                      ? "bg-[#2383e2]/10 text-[#2383e2] dark:bg-blue-400/15 dark:text-blue-400"
-                      : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
                   )}
-                >
-                  <Icon className="size-[17px]" />
-                  <span className="text-[10px] leading-none">{item.label}</span>
-                </button>
-              );
-            })}
-          </aside>
-        </>
+                  <div className="editorial-scroll min-h-0 flex-1 overflow-y-auto p-2">
+                    {book.toc.length === 0 ? (
+                      <p className="p-4 text-center text-xs text-muted-foreground">暂无目录</p>
+                    ) : (
+                      <TocTree
+                        items={book.toc}
+                        currentChapter={currentChapter}
+                        filter={tocFilter}
+                        onSelect={(href) => void surfaceRef.current?.goTo(href)}
+                      />
+                    )}
+                  </div>
+                </aside>
+              </Panel>
+              <PanelResizeHandle className="w-[3px] cursor-col-resize bg-transparent transition-colors hover:bg-foreground/15" />
+            </>
+          )}
+
+          <Panel minSize={38} order={2}>
+            {readerCanvas}
+          </Panel>
+
+          {activeRightPanel && (
+            <>
+              <PanelResizeHandle className="w-[3px] cursor-col-resize bg-transparent transition-colors hover:bg-foreground/15" />
+              <Panel defaultSize={30} minSize={22} maxSize={46} order={3}>
+                <div className="h-full border-l border-border/65">{studioDrawerContent}</div>
+              </Panel>
+            </>
+          )}
+        </PanelGroup>
       ) : (
         <>
-          <div className="min-w-0 flex-1">{readerCore}</div>
+          <div className="min-w-0 flex-1">{readerCanvas}</div>
 
-          {/* Mobile TOC Slide-over */}
+          {/* Mobile TOC Drawer */}
           {mobileTocOpen && (
             <div
-              className="fixed inset-0 z-40 flex bg-black/40"
+              className="fixed inset-0 z-40 flex bg-black/40 backdrop-blur-[1px]"
               onClick={() => setMobileTocOpen(false)}
             >
               <aside
-                className="flex h-full w-[min(85vw,320px)] flex-col bg-background shadow-xl"
+                className="safe-pt safe-pb flex h-full w-[min(84vw,330px)] flex-col bg-background shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
-                  <span className="text-sm font-medium">目录</span>
+                <div className="flex items-center gap-3 border-b border-border/60 p-4">
+                  <div className="w-10 shrink-0">
+                    <BookCover
+                      seed={book.id}
+                      title={book.title}
+                      author={book.author}
+                      coverSrc={book.coverDataUrl || book.coverUrl}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-editorial-serif text-sm font-semibold">
+                      {book.title}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {book.author || "未知作者"}
+                    </p>
+                  </div>
                 </div>
+                {book.toc.length > 6 && (
+                  <div className="px-3 pt-2.5">
+                    <Input
+                      value={tocFilter}
+                      onChange={(e) => setTocFilter(e.target.value)}
+                      placeholder="筛选章节…"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                )}
                 <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
                   <TocTree
                     items={book.toc}
                     currentChapter={currentChapter}
+                    filter={tocFilter}
                     onSelect={(href) => {
                       void surfaceRef.current?.goTo(href);
                       setMobileTocOpen(false);
@@ -723,74 +1017,60 @@ export function ReaderPage() {
             </div>
           )}
 
-          {/* Mobile Bottom Sheet for Right Panels */}
+          {/* Mobile Typography Sheet */}
+          <ReaderSettingsPopover
+            preferences={readerPrefs}
+            onChange={handlePreferencesChange}
+            isMobile
+            open={mobileSettingsOpen}
+            onOpenChange={setMobileSettingsOpen}
+          />
+
+          {/* Mobile Studio Bottom Sheet */}
           {mobileDrawerOpen && (
             <div
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40"
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40 backdrop-blur-[1px]"
               onClick={() => setMobileDrawerOpen(false)}
             >
               <div
-                className="safe-pb flex h-[88dvh] flex-col overflow-hidden rounded-t-[20px] bg-background shadow-2xl"
+                className="safe-pb flex h-[88dvh] flex-col overflow-hidden rounded-t-2xl bg-background shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex justify-center py-2">
-                  <div className="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <div className="min-h-0 flex-1 overflow-hidden">{rightPanelContent}</div>
-                <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto border-t border-border bg-sidebar px-2 py-1.5">
-                  {ACTIVITY_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeRightPanel === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setActiveRightPanel(item.id)}
-                        className={cn(
-                          "flex min-w-[52px] shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px]",
-                          active
-                            ? "bg-[#2383e2]/10 text-[#2383e2] dark:text-blue-400"
-                            : "text-muted-foreground",
-                        )}
-                      >
-                        <Icon className="size-4" />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  aria-label="收起面板"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  className="flex w-full shrink-0 justify-center py-2.5"
+                >
+                  <span className="h-1 w-9 rounded-full bg-border" />
+                </button>
+                <div className="min-h-0 flex-1 overflow-hidden">{studioDrawerContent}</div>
               </div>
             </div>
           )}
         </>
       )}
 
-      {/* Selection Floating Toolbar */}
+      {/* Selection Action Toolbar: Desktop floating capsule / Mobile bottom action island */}
       {selection && !commentDraft && (
         <div
-          className="fixed z-30 flex items-center gap-0.5 rounded-[10px] bg-popover p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.16)] dark:ring-white/[0.1]"
-          style={{
-            left: Math.min(window.innerWidth - 280, Math.max(12, selection.rect.left)),
-            top: Math.max(54, selection.rect.top - 46),
-          }}
+          className={cn(
+            "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
+            isMobile && "inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5",
+          )}
+          style={
+            isMobile
+              ? undefined
+              : {
+                  left: Math.min(window.innerWidth - 300, Math.max(12, selection.rect.left)),
+                  top: desktopSelectionTop,
+                }
+          }
         >
           <Button
             variant="ghost"
-            size="xs"
-            onClick={() => {
-              setPendingQuote({ text: selection.text, chapter: selection.chapter });
-              setActiveRightPanel("ai");
-              if (isMobile) setMobileDrawerOpen(true);
-              setSelection(null);
-              surfaceRef.current?.clearSelection();
-            }}
-          >
-            <Bot className="size-3.5" />
-            提问
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
+            size={isMobile ? "sm" : "xs"}
+            className="rounded-full"
             onClick={() => {
               createHighlightMutation.mutate(
                 {
@@ -810,12 +1090,13 @@ export function ReaderPage() {
               );
             }}
           >
-            <Highlighter className="size-3.5" />
+            <span className="size-2.5 rounded-full bg-editorial-amber" />
             高亮
           </Button>
           <Button
             variant="ghost"
-            size="xs"
+            size={isMobile ? "sm" : "xs"}
+            className="rounded-full"
             onClick={() =>
               setCommentDraft({ mode: "create", targetSelection: selection, text: "" })
             }
@@ -823,14 +1104,36 @@ export function ReaderPage() {
             <MessageSquare className="size-3.5" />
             评论
           </Button>
-          <Button variant="ghost" size="xs" onClick={() => void handleLookupTerm(selection)}>
+          <Button
+            variant="ghost"
+            size={isMobile ? "sm" : "xs"}
+            className="rounded-full"
+            onClick={() => {
+              setPendingQuote({ text: selection.text, chapter: selection.chapter });
+              setActiveRightPanel("ai");
+              if (isMobile) setMobileDrawerOpen(true);
+              setSelection(null);
+              surfaceRef.current?.clearSelection();
+            }}
+          >
+            <Sparkles className="size-3.5" />
+            伴读
+          </Button>
+          <Button
+            variant="ghost"
+            size={isMobile ? "sm" : "xs"}
+            className="rounded-full"
+            onClick={() => void handleLookupTerm(selection)}
+          >
             <BookMarked className="size-3.5" />
             查词
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
+            className="rounded-full"
             title="复制"
+            aria-label="复制"
             onClick={() => {
               void navigator.clipboard.writeText(selection.text);
               setSelection(null);
@@ -846,15 +1149,23 @@ export function ReaderPage() {
       {/* Existing Highlight Click Toolbar */}
       {clickedHighlight && !commentDraft && (
         <div
-          className="fixed z-30 flex items-center gap-0.5 rounded-[10px] bg-popover p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.16)] dark:ring-white/[0.1]"
-          style={{
-            left: Math.min(window.innerWidth - 260, Math.max(12, clickedHighlight.rect.left)),
-            top: Math.max(54, clickedHighlight.rect.top - 46),
-          }}
+          className={cn(
+            "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
+            isMobile && "inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5",
+          )}
+          style={
+            isMobile
+              ? undefined
+              : {
+                  left: Math.min(window.innerWidth - 270, Math.max(12, clickedHighlight.rect.left)),
+                  top: Math.max(54, clickedHighlight.rect.top - 48),
+                }
+          }
         >
           <Button
             variant="ghost"
             size="xs"
+            className="rounded-full"
             onClick={() =>
               setCommentDraft({
                 mode: "edit",
@@ -869,6 +1180,7 @@ export function ReaderPage() {
           <Button
             variant="ghost"
             size="xs"
+            className="rounded-full"
             onClick={() => {
               setActiveRightPanel(
                 clickedHighlight.highlight.kind === "comment" ? "comments" : "highlights",
@@ -877,45 +1189,32 @@ export function ReaderPage() {
               setClickedHighlight(null);
             }}
           >
-            在高亮中查看
+            查看批注
           </Button>
           <Button
             variant="ghost"
             size="xs"
-            className="text-destructive hover:text-destructive"
+            className="rounded-full text-destructive hover:text-destructive"
             onClick={() => deleteHighlightMutation.mutate(clickedHighlight.highlight.id)}
           >
             <Trash2 className="size-3.5" />
-            取消高亮
+            取消
           </Button>
         </div>
       )}
 
-      {/* Inline Floating Comment Composer */}
+      {/* Inline Floating Comment Composer (Mobile bottom-docked, Desktop anchored cleanly) */}
       {commentDraft && (
         <div
-          className="fixed z-35 w-[min(320px,calc(100vw-24px))] rounded-[10px] bg-popover p-3 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.18)] dark:ring-white/[0.1]"
-          style={{
-            left: Math.min(
-              window.innerWidth - 336,
-              Math.max(
-                12,
-                commentDraft.targetSelection?.rect.left ??
-                  commentDraft.targetHighlight
-                  ? (clickedHighlight?.rect.left ?? 24)
-                  : 24,
-              ),
-            ),
-            top: Math.min(
-              window.innerHeight - 200,
-              Math.max(
-                60,
-                (commentDraft.targetSelection?.rect.top ?? clickedHighlight?.rect.top ?? 120) + 28,
-              ),
-            ),
-          }}
+          className={cn(
+            "fixed z-35 bg-popover p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] dark:ring-white/[0.12]",
+            isMobile
+              ? "inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom))]"
+              : "w-[320px] rounded-xl",
+          )}
+          style={isMobile ? undefined : { left: commentLeft, top: commentTop }}
         >
-          <p className="mb-1.5 line-clamp-2 border-l-2 border-[#2383e2]/50 pl-2 text-xs text-muted-foreground">
+          <p className="mb-2 line-clamp-2 border-l-2 border-editorial-amber pl-2.5 font-editorial-serif text-xs text-muted-foreground">
             {commentDraft.targetSelection?.text ?? commentDraft.targetHighlight?.text}
           </p>
           <Textarea
@@ -930,22 +1229,26 @@ export function ReaderPage() {
                 setCommentDraft(null);
               }
             }}
-            placeholder="写下你的想法与评论…"
-            className="min-h-[76px] text-xs"
+            placeholder="写下此刻的想法…"
+            className="min-h-[80px] text-[13.5px]"
           />
-          <div className="mt-2 flex justify-end gap-1.5">
-            <Button variant="ghost" size="xs" onClick={() => setCommentDraft(null)}>
-              取消
-            </Button>
-            <Button
-              variant="accent"
-              size="xs"
-              title="Cmd/Ctrl + Enter 保存"
-              disabled={!commentDraft.text.trim()}
-              onClick={handleSaveComment}
-            >
-              保存
-            </Button>
+          <div className="mt-2.5 flex items-center justify-between">
+            <span className="hidden text-[11px] text-muted-foreground/75 sm:inline">
+              ⌘/Ctrl + Enter 保存
+            </span>
+            <div className="ml-auto flex gap-1.5">
+              <Button variant="ghost" size="xs" onClick={() => setCommentDraft(null)}>
+                取消
+              </Button>
+              <Button
+                variant="accent"
+                size="xs"
+                disabled={!commentDraft.text.trim()}
+                onClick={handleSaveComment}
+              >
+                保存
+              </Button>
+            </div>
           </div>
         </div>
       )}

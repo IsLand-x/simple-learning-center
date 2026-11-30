@@ -13,13 +13,7 @@ import type {
   View as FoliateView,
 } from "foliate-js/view.js";
 import { Loader2 } from "lucide-react";
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { resolveReaderStyle } from "@/lib/reader-themes";
 import {
@@ -120,7 +114,7 @@ async function extractAndUploadSearchIndex(book: BookItem, foliateBook: FoliateB
           const base = section.cfi || epubcfi.fake.fromIndex(sIdx);
           cfi = epubcfi.joinIndir(base, local);
         } catch {
-          // ignore cfi failure for edge nodes
+          // ignore
         }
         passages.push({
           id: `s${sIdx}-p${pIdx}`,
@@ -159,6 +153,7 @@ export const EpubReaderSurface = forwardRef<
     onTocResolved?: (toc: TocItem[]) => void;
     onSelectText: (sel: ReaderSelectionEvent | null) => void;
     onClickHighlight: (evt: ReaderHighlightClickEvent) => void;
+    onTapZone?: (zone: "left" | "center" | "right") => void;
   }
 >(function EpubReaderSurface(
   {
@@ -170,6 +165,7 @@ export const EpubReaderSurface = forwardRef<
     onTocResolved,
     onSelectText,
     onClickHighlight,
+    onTapZone,
   },
   ref,
 ) {
@@ -177,7 +173,6 @@ export const EpubReaderSurface = forwardRef<
   const viewRef = useRef<FoliateView | null>(null);
   const navQueueRef = useRef<Promise<void>>(Promise.resolve());
   const hydratedRef = useRef(false);
-  const userNavigatedRef = useRef(false);
 
   const prefsRef = useRef(preferences);
   prefsRef.current = preferences;
@@ -193,6 +188,8 @@ export const EpubReaderSurface = forwardRef<
   onSelectRef.current = onSelectText;
   const onHighlightClickRef = useRef(onClickHighlight);
   onHighlightClickRef.current = onClickHighlight;
+  const onTapZoneRef = useRef(onTapZone);
+  onTapZoneRef.current = onTapZone;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -207,26 +204,22 @@ export const EpubReaderSurface = forwardRef<
   useImperativeHandle(ref, () => ({
     prev: () =>
       enqueueNav(async () => {
-        userNavigatedRef.current = true;
         onSelectRef.current(null);
         await viewRef.current?.prev();
       }),
     next: () =>
       enqueueNav(async () => {
-        userNavigatedRef.current = true;
         onSelectRef.current(null);
         await viewRef.current?.next();
       }),
     goTo: (target) =>
       enqueueNav(async () => {
-        userNavigatedRef.current = true;
         onSelectRef.current(null);
         const view = viewRef.current;
         if (!view) return;
         try {
           await view.goTo(target);
         } catch {
-          // Fallback: match TOC item by href suffix
           if (typeof target === "string" && view.book?.toc) {
             const cleanTarget = normalizeHref(target);
             const findInToc = (items: FoliateTocItem[]): string | undefined => {
@@ -257,14 +250,12 @@ export const EpubReaderSurface = forwardRef<
     },
   }));
 
-  // Mount & lifecycle keyed ONLY by book.id so style/highlight changes never destroy Foliate!
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const abortController = new AbortController();
     let mounted = true;
     hydratedRef.current = false;
-    userNavigatedRef.current = false;
     setLoading(true);
     setError(null);
 
@@ -286,7 +277,6 @@ export const EpubReaderSurface = forwardRef<
         host.appendChild(view);
         viewRef.current = view;
 
-        // Draw highlights & comments via Foliate Overlayer
         view.addEventListener("draw-annotation", ((event: CustomEvent) => {
           const { draw, annotation } = event.detail as {
             draw: (fn: unknown) => void;
@@ -311,7 +301,6 @@ export const EpubReaderSurface = forwardRef<
           });
         }) as EventListener);
 
-        // Bind text selection inside loaded chapter iframes
         view.addEventListener("load", ((event: CustomEvent) => {
           const { doc, index } = event.detail as { doc: Document; index: number };
           const emitSelection = () => {
@@ -345,17 +334,31 @@ export const EpubReaderSurface = forwardRef<
               onSelectRef.current(null);
             }
           });
+
+          // Tap-zone detection for native mobile immersive reading (ignores selections & links)
+          doc.addEventListener("click", (e: MouseEvent) => {
+            if (!compactRef.current) return;
+            const target = e.target as HTMLElement | null;
+            if (target?.closest("a, button, input, textarea, [role='button']")) return;
+            const sel = doc.getSelection();
+            if (sel && !sel.isCollapsed) return;
+            const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect();
+            const viewportX = (frameRect?.left ?? 0) + e.clientX;
+            const ratio = viewportX / Math.max(1, window.innerWidth);
+            if (ratio < 0.22) onTapZoneRef.current?.("left");
+            else if (ratio > 0.78) onTapZoneRef.current?.("right");
+            else onTapZoneRef.current?.("center");
+          });
+
           doc.addEventListener("keydown", (e: KeyboardEvent) => {
             if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
               e.preventDefault();
               void enqueueNav(async () => {
-                userNavigatedRef.current = true;
                 await view.prev();
               });
             } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
               e.preventDefault();
               void enqueueNav(async () => {
-                userNavigatedRef.current = true;
                 await view.next();
               });
             }
@@ -386,12 +389,10 @@ export const EpubReaderSurface = forwardRef<
 
         configureFoliateReader(view, prefsRef.current, compactRef.current);
 
-        // Resolve TOC if server book had empty TOC
         if (view.book?.toc?.length && book.toc.length === 0) {
           onTocRef.current?.(mapFoliateToc(view.book.toc));
         }
 
-        // Restore exact saved CFI directly (no 0% flash)
         await view.init({
           lastLocation: book.currentCfi || undefined,
           showTextStart: !book.currentCfi,
@@ -401,7 +402,6 @@ export const EpubReaderSurface = forwardRef<
         hydratedRef.current = true;
         setLoading(false);
 
-        // Apply initial highlights
         syncedAnnotationsRef.current.clear();
         for (const h of highlightsRef.current) {
           if (!h.cfi) continue;
@@ -410,7 +410,6 @@ export const EpubReaderSurface = forwardRef<
           await view.addAnnotation(ann).catch(() => undefined);
         }
 
-        // Background full-book search index upload
         if (view.book) {
           void extractAndUploadSearchIndex(book, view.book);
         }
@@ -432,14 +431,13 @@ export const EpubReaderSurface = forwardRef<
       try {
         view?.close();
       } catch {
-        // ignore cleanup error
+        // ignore
       }
       if (host) host.innerHTML = "";
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);
 
-  // Live update reading styles without destroying Foliate
   useEffect(() => {
     const view = viewRef.current;
     if (!view || !hydratedRef.current) return;
@@ -450,7 +448,6 @@ export const EpubReaderSurface = forwardRef<
     }
   }, [preferences, compactLayout]);
 
-  // Live diff-sync highlights with Foliate Overlayer
   useEffect(() => {
     const view = viewRef.current;
     if (!view || !hydratedRef.current) return;
@@ -461,7 +458,12 @@ export const EpubReaderSurface = forwardRef<
     const sync = async () => {
       for (const [id, ann] of currentMap.entries()) {
         const next = nextById.get(id);
-        if (!next || next.cfi !== ann.value || next.comment !== ann.comment || next.kind !== ann.kind) {
+        if (
+          !next ||
+          next.cfi !== ann.value ||
+          next.comment !== ann.comment ||
+          next.kind !== ann.kind
+        ) {
           await view.deleteAnnotation(ann).catch(() => undefined);
           currentMap.delete(id);
         }
@@ -492,14 +494,14 @@ export const EpubReaderSurface = forwardRef<
 
       {loading && (
         <div
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 text-sm"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 text-[13px]"
           style={{
             backgroundColor: resolvedStyle.paperColor,
             color: resolvedStyle.mutedTextColor,
           }}
         >
-          <Loader2 className="size-5 animate-spin" />
-          <span>正在打开《{book.title}》…</span>
+          <Loader2 className="size-4 animate-spin opacity-70" />
+          <span className="font-editorial-serif">正在翻开《{book.title}》…</span>
         </div>
       )}
 

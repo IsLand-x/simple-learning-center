@@ -5,7 +5,6 @@ import {
   Copy,
   Globe,
   HardDrive,
-  Info,
   KeyRound,
   Loader2,
   Plus,
@@ -21,7 +20,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   queryKeys,
@@ -34,10 +32,22 @@ import {
 } from "@/hooks/useQueries";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { cn } from "@/lib/utils";
+
+type SettingsSection = "ai" | "search" | "storage" | "mcp" | "account";
+
+const NAV_ITEMS: Array<{ id: SettingsSection; label: string; icon: typeof Sparkles }> = [
+  { id: "ai", label: "AI 模型", icon: Sparkles },
+  { id: "search", label: "联网搜索", icon: Globe },
+  { id: "storage", label: "图床存储", icon: HardDrive },
+  { id: "mcp", label: "OpenAPI / MCP", icon: KeyRound },
+  { id: "account", label: "账号与关于", icon: Shield },
+];
 
 export function SettingsPage() {
   const qc = useQueryClient();
   const { data: session } = authClient.useSession();
+  const [section, setSection] = useState<SettingsSection>("ai");
 
   const providersQuery = useAiProvidersQuery();
   const prefsQuery = usePreferencesQuery();
@@ -236,410 +246,481 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
-      <div className="mx-auto max-w-[880px] px-4 py-5 md:px-7 md:py-6">
-        <div className="mb-5">
-          <h1 className="text-lg font-semibold tracking-tight">设置</h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            所有 API Key 均在服务端 AES-256-GCM 加密存储，不会下发明文到浏览器
+    <div className="editorial-scroll h-full overflow-y-auto bg-background">
+      <div className="mx-auto max-w-[940px] px-4 pt-5 pb-24 md:px-8 md:py-9">
+        {/* Editorial Header */}
+        <header className="mb-6 md:mb-8">
+          <h1 className="font-editorial-serif text-2xl font-medium tracking-tight text-foreground">
+            设置
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            所有密钥均在服务端以 AES-256-GCM 加密存库，绝不下发明文到浏览器
           </p>
-        </div>
+        </header>
 
-        <Tabs defaultValue="ai">
-          <TabsList className="flex-wrap h-auto">
-            <TabsTrigger value="ai" className="gap-1.5">
-              <Sparkles className="size-3.5" />
-              AI 模型
-            </TabsTrigger>
-            <TabsTrigger value="search" className="gap-1.5">
-              <Globe className="size-3.5" />
-              联网搜索
-            </TabsTrigger>
-            <TabsTrigger value="storage" className="gap-1.5">
-              <HardDrive className="size-3.5" />
-              图床存储
-            </TabsTrigger>
-            <TabsTrigger value="mcp" className="gap-1.5">
-              <KeyRound className="size-3.5" />
-              OpenAPI / MCP
-            </TabsTrigger>
-            <TabsTrigger value="account" className="gap-1.5">
-              <Shield className="size-3.5" />
-              账号与关于
-            </TabsTrigger>
-          </TabsList>
-
-          {/* AI Models & Preferences */}
-          <TabsContent value="ai" className="space-y-6 pt-2">
-            <section className="rounded-lg border border-border bg-card p-5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold">OpenAI 兼容模型供应商</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    由服务端 PiAgent 调用所配置的 `/chat/completions` 端点，支持断网后台继续执行
-                  </p>
-                </div>
-                <Button
-                  variant="accent"
-                  size="sm"
-                  onClick={() => {
-                    setEditingProvider(null);
-                    setPName("");
-                    setPBaseUrl("https://api.openai.com/v1");
-                    setPApiKey("");
-                    setPModelsText("");
-                    setProviderDialogOpen(true);
-                  }}
-                >
-                  <Plus className="size-3.5" />
-                  添加供应商
-                </Button>
-              </div>
-
-              <div className="mt-4 divide-y divide-border rounded-md border border-border">
-                {(providersQuery.data ?? []).length === 0 ? (
-                  <p className="p-6 text-center text-xs text-muted-foreground">
-                    尚未配置 AI 供应商。点击右上角「添加供应商」开始配置。
-                  </p>
-                ) : (
-                  (providersQuery.data ?? []).map((provider) => (
-                    <div
-                      key={provider.id}
-                      className="flex flex-wrap items-center justify-between gap-3 p-3.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium">{provider.name}</span>
-                          {provider.hasApiKey && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                              {provider.apiKeyMasked}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                          {provider.baseUrl}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          模型（{provider.models.length}）：
-                          {provider.models.slice(0, 4).join("、") || "未添加"}
-                          {provider.models.length > 4 ? " 等" : ""}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          onClick={() => {
-                            setEditingProvider(provider);
-                            setPName(provider.name);
-                            setPBaseUrl(provider.baseUrl);
-                            setPApiKey("");
-                            setPModelsText(provider.models.join("\n"));
-                            setProviderDialogOpen(true);
-                          }}
-                        >
-                          编辑
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => setDeletingProvider(provider)}
-                        >
-                          删除
-                        </Button>
-                      </div>
-                    </div>
-                  ))
+        {/* Mobile Single-Row Scrollable Underline Navigation */}
+        <nav
+          aria-label="设置分类"
+          className="no-scrollbar -mx-4 mb-6 flex items-center gap-5 overflow-x-auto border-b border-border/60 px-4 md:hidden"
+        >
+          {NAV_ITEMS.map((item) => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={cn(
+                  "shrink-0 cursor-pointer border-b-2 py-2.5 text-[13.5px] transition-colors",
+                  active
+                    ? "border-foreground font-medium text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
-              </div>
-            </section>
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
 
-            <section className="rounded-lg border border-border bg-card p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold">AI 助手风格偏好</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  自定义回答风格与语气（仅作为附加偏好，不覆盖系统工具和安全边界）
-                </p>
-              </div>
-              <Textarea
-                value={assistantPrompt}
-                onChange={(e) => setAssistantPrompt(e.target.value)}
-                placeholder="例如：优先用结构化条目回答，结合现实案例解释概念…"
-                className="min-h-[96px]"
-              />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Switch
-                    checked={Boolean(prefsQuery.data?.aiPreferences.autoHideReasoning)}
-                    onCheckedChange={(checked) =>
-                      updatePrefsMutation.mutate({
-                        aiPreferences: { autoHideReasoning: checked },
-                      })
-                    }
-                  />
-                  <span className="text-xs text-foreground">回答完成后自动折叠思考过程</span>
-                </div>
-                <Button
-                  variant="accent"
-                  size="sm"
-                  disabled={updatePrefsMutation.isPending}
-                  onClick={() =>
-                    updatePrefsMutation.mutate(
-                      { aiPreferences: { assistantPrompt } },
-                      { onSuccess: () => toast.success("助手偏好已保存") },
-                    )
-                  }
-                >
-                  保存偏好
-                </Button>
-              </div>
-            </section>
-          </TabsContent>
-
-          {/* Web Search */}
-          <TabsContent value="search" className="pt-2">
-            <section className="rounded-lg border border-border bg-card p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold">Jina 联网搜索与网页读取</h2>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  启用后，AI 助手在回答需要书外信息的问题时，会将搜索关键词或目标网页 URL 发送至
-                  Jina 服务（`s.jina.ai` / `r.jina.ai`）。书籍正文和高亮不会主动发往搜索服务。
-                </p>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-muted-foreground">
-                  Jina API Key
-                  {webSearchQuery.data?.hasApiKey && (
-                    <span className="ml-2 font-mono text-foreground">
-                      已配置：{webSearchQuery.data.apiKeyMasked}
-                    </span>
-                  )}
-                </label>
-                <Input
-                  type="password"
-                  value={jinaKey}
-                  onChange={(e) => setJinaKey(e.target.value)}
-                  placeholder={
-                    webSearchQuery.data?.hasApiKey
-                      ? "输入新 Key 以覆盖，或点击下方清除"
-                      : "输入 jina_..."
-                  }
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="accent"
-                  size="sm"
-                  disabled={!jinaKey.trim() || saveWebSearchMutation.isPending}
-                  onClick={() => saveWebSearchMutation.mutate(jinaKey.trim())}
-                >
-                  保存 Key
-                </Button>
-                {webSearchQuery.data?.hasApiKey && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-destructive hover:text-destructive"
-                    onClick={() => saveWebSearchMutation.mutate("")}
+        {/* Desktop Two-Column Notion-Style Layout */}
+        <div className="flex flex-col gap-8 md:flex-row md:items-start md:gap-12">
+          {/* Desktop Left Vertical Rail */}
+          <aside className="hidden w-[184px] shrink-0 md:sticky md:top-8 md:block">
+            <nav aria-label="设置分类" className="space-y-0.5">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={cn(
+                      "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-[13.5px] transition-colors",
+                      active
+                        ? "bg-foreground/[0.06] font-medium text-foreground"
+                        : "text-muted-foreground hover:bg-foreground/[0.03] hover:text-foreground",
+                    )}
                   >
-                    清除配置
-                  </Button>
-                )}
-              </div>
-            </section>
-          </TabsContent>
+                    <Icon className="size-4 shrink-0 opacity-75" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
 
-          {/* COS Storage */}
-          <TabsContent value="storage" className="pt-2">
-            <section className="rounded-lg border border-border bg-card p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold">腾讯云 COS 图床（可选）</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    用于将 AI 生成的图示同步至外部对象存储，默认保存到服务端本地数据目录
+          {/* Main Unboxed Content Canvas */}
+          <main className="min-w-0 flex-1 max-w-[640px]">
+            {/* AI Models & Preferences */}
+            {section === "ai" && (
+              <div className="space-y-10">
+                <section>
+                  <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3">
+                    <div>
+                      <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                        模型供应商
+                      </h2>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        支持 OpenAI 兼容 <code className="font-mono">/chat/completions</code>{" "}
+                        端点，断网后台仍可继续生成
+                      </p>
+                    </div>
+                    <Button
+                      variant="accent"
+                      size="sm"
+                      onClick={() => {
+                        setEditingProvider(null);
+                        setPName("");
+                        setPBaseUrl("https://api.openai.com/v1");
+                        setPApiKey("");
+                        setPModelsText("");
+                        setProviderDialogOpen(true);
+                      }}
+                    >
+                      <Plus className="size-3.5" />
+                      添加供应商
+                    </Button>
+                  </div>
+
+                  <div className="divide-y divide-border/55">
+                    {(providersQuery.data ?? []).length === 0 ? (
+                      <p className="py-10 text-center text-xs text-muted-foreground">
+                        尚未配置模型供应商，点击「添加供应商」开始配置
+                      </p>
+                    ) : (
+                      (providersQuery.data ?? []).map((provider) => (
+                        <div
+                          key={provider.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-4"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[14px] font-medium text-foreground">
+                                {provider.name}
+                              </span>
+                              {provider.hasApiKey && (
+                                <span className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                  {provider.apiKeyMasked}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                              {provider.baseUrl}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground/85">
+                              {provider.models.length} 个模型：
+                              {provider.models.slice(0, 4).join(" · ") || "未添加"}
+                              {provider.models.length > 4 ? " 等" : ""}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => {
+                                setEditingProvider(provider);
+                                setPName(provider.name);
+                                setPBaseUrl(provider.baseUrl);
+                                setPApiKey("");
+                                setPModelsText(provider.models.join("\n"));
+                                setProviderDialogOpen(true);
+                              }}
+                            >
+                              编辑
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              className="text-muted-foreground hover:text-destructive"
+                              onClick={() => setDeletingProvider(provider)}
+                            >
+                              删除
+                            </Button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+
+                <section className="space-y-4">
+                  <div className="border-b border-border/60 pb-3">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                      伴读风格偏好
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      自定义回答风格与语气（仅作为附加偏好，不覆盖系统工具与安全边界）
+                    </p>
+                  </div>
+                  <Textarea
+                    value={assistantPrompt}
+                    onChange={(e) => setAssistantPrompt(e.target.value)}
+                    placeholder="例如：优先用结构化条目回答，结合现实案例解释概念…"
+                    className="min-h-[104px]"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <label className="flex cursor-pointer items-center gap-2.5 text-xs text-foreground">
+                      <Switch
+                        checked={Boolean(prefsQuery.data?.aiPreferences.autoHideReasoning)}
+                        onCheckedChange={(checked) =>
+                          updatePrefsMutation.mutate({
+                            aiPreferences: { autoHideReasoning: checked },
+                          })
+                        }
+                      />
+                      <span>回答完成后自动折叠思考过程</span>
+                    </label>
+                    <Button
+                      variant="accent"
+                      size="sm"
+                      disabled={updatePrefsMutation.isPending}
+                      onClick={() =>
+                        updatePrefsMutation.mutate(
+                          { aiPreferences: { assistantPrompt } },
+                          { onSuccess: () => toast.success("助手偏好已保存") },
+                        )
+                      }
+                    >
+                      保存偏好
+                    </Button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* Web Search */}
+            {section === "search" && (
+              <section className="space-y-5">
+                <div className="border-b border-border/60 pb-3">
+                  <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                    Jina 联网搜索与网页读取
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    启用后，伴读助手在回答需要书外背景的问题时，会将检索词或目标 URL 发送至 Jina
+                    服务（<code className="font-mono">s.jina.ai</code> /{" "}
+                    <code className="font-mono">r.jina.ai</code>）。书籍正文与个人笔记不会主动外发。
                   </p>
                 </div>
-                <Switch checked={cosEnabled} onCheckedChange={setCosEnabled} />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground">Bucket</label>
-                  <Input value={cosBucket} onChange={(e) => setCosBucket(e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground">Region</label>
-                  <Input value={cosRegion} onChange={(e) => setCosRegion(e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground">SecretId</label>
-                  <Input value={cosSecretId} onChange={(e) => setCosSecretId(e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground">
-                    SecretKey {cosQuery.data?.hasSecretKey ? `(${cosQuery.data.secretKeyMasked})` : ""}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Jina API Key
+                    {webSearchQuery.data?.hasApiKey && (
+                      <span className="ml-2 font-mono text-foreground">
+                        已配置：{webSearchQuery.data.apiKeyMasked}
+                      </span>
+                    )}
                   </label>
                   <Input
                     type="password"
-                    value={cosSecretKey}
-                    onChange={(e) => setCosSecretKey(e.target.value)}
-                    placeholder="留空则保留已保存的密钥"
+                    value={jinaKey}
+                    onChange={(e) => setJinaKey(e.target.value)}
+                    placeholder={
+                      webSearchQuery.data?.hasApiKey
+                        ? "输入新 Key 以覆盖，或点击清除"
+                        : "输入 jina_..."
+                    }
                   />
                 </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground">路径前缀</label>
-                  <Input value={cosPrefix} onChange={(e) => setCosPrefix(e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground">公网访问前缀 URL（可选）</label>
-                  <Input value={cosPublicUrl} onChange={(e) => setCosPublicUrl(e.target.value)} />
-                </div>
-              </div>
-
-              <Button
-                variant="accent"
-                size="sm"
-                disabled={saveCosMutation.isPending}
-                onClick={() => saveCosMutation.mutate()}
-              >
-                保存存储配置
-              </Button>
-            </section>
-          </TabsContent>
-
-          {/* MCP & OpenAPI */}
-          <TabsContent value="mcp" className="pt-2 space-y-4">
-            <section className="rounded-lg border border-border bg-card p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold">OpenAPI 与 MCP Server 接入</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  MCP 端点：<code className="rounded bg-muted px-1.5 py-0.5">{window.location.origin}/api/openapi/mcp</code>
-                  {" · "}EPUB 导入：<code className="rounded bg-muted px-1.5 py-0.5">POST /api/openapi/v1/books</code>
-                </p>
-              </div>
-
-              <div className="flex gap-2">
-                <Input
-                  value={newTokenName}
-                  onChange={(e) => setNewTokenName(e.target.value)}
-                  placeholder="输入 Token 备注名称（如 Claude Desktop）"
-                  className="max-w-sm"
-                />
-                <Button
-                  variant="accent"
-                  size="sm"
-                  disabled={!newTokenName.trim() || createMcpTokenMutation.isPending}
-                  onClick={() => createMcpTokenMutation.mutate(newTokenName.trim())}
-                >
-                  生成 Token
-                </Button>
-              </div>
-
-              {createdTokenSecret && (
-                <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/50 p-3">
-                  <p className="text-xs font-medium text-foreground">
-                    新 Token 仅展示一次，请立即复制保存：
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Input readOnly value={createdTokenSecret} className="font-mono text-xs" />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(createdTokenSecret);
-                        toast.success("已复制 Token");
-                      }}
-                    >
-                      <Copy className="size-3.5" />
-                      复制
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              <div className="divide-y divide-border rounded-md border border-border">
-                {(mcpTokensQuery.data ?? []).length === 0 ? (
-                  <p className="p-5 text-center text-xs text-muted-foreground">暂无已创建的 Token</p>
-                ) : (
-                  (mcpTokensQuery.data ?? []).map((t) => (
-                    <div key={t.id} className="flex items-center justify-between gap-2 p-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium">{t.name}</p>
-                        <p className="font-mono text-xs text-muted-foreground">
-                          {t.tokenPrefix}
-                          {t.lastUsedAt
-                            ? ` · 最近使用 ${new Date(t.lastUsedAt).toLocaleString("zh-CN")}`
-                            : " · 尚未使用"}
-                        </p>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => revokeMcpTokenMutation.mutate(t.id)}
-                      >
-                        <Trash2 className="size-3.5" />
-                        吊销
-                      </Button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </TabsContent>
-
-          {/* Account & System */}
-          <TabsContent value="account" className="pt-2 space-y-4">
-            <section className="rounded-lg border border-border bg-card p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold">当前账号</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {session?.user?.name || "Owner"}（{session?.user?.email}）
-                </p>
-              </div>
-              <div className="grid max-w-sm gap-3">
-                <Input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="当前密码"
-                />
-                <Input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="新密码（至少 8 位）"
-                />
-                <div>
+                <div className="flex items-center gap-2">
                   <Button
                     variant="accent"
                     size="sm"
-                    disabled={changingPassword}
-                    onClick={() => void handleChangePassword()}
+                    disabled={!jinaKey.trim() || saveWebSearchMutation.isPending}
+                    onClick={() => saveWebSearchMutation.mutate(jinaKey.trim())}
                   >
-                    {changingPassword ? "更新中…" : "修改登录密码"}
+                    保存 Key
+                  </Button>
+                  {webSearchQuery.data?.hasApiKey && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      onClick={() => saveWebSearchMutation.mutate("")}
+                    >
+                      清除配置
+                    </Button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* COS Storage */}
+            {section === "storage" && (
+              <section className="space-y-5">
+                <div className="flex items-center justify-between gap-4 border-b border-border/60 pb-3">
+                  <div>
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                      腾讯云 COS 图床（可选）
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      用于将伴读生成的图示同步至对象存储，默认保存于服务端本地数据目录
+                    </p>
+                  </div>
+                  <Switch checked={cosEnabled} onCheckedChange={setCosEnabled} />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-muted-foreground">Bucket</label>
+                    <Input value={cosBucket} onChange={(e) => setCosBucket(e.target.value)} />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-muted-foreground">Region</label>
+                    <Input value={cosRegion} onChange={(e) => setCosRegion(e.target.value)} />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-muted-foreground">SecretId</label>
+                    <Input value={cosSecretId} onChange={(e) => setCosSecretId(e.target.value)} />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-muted-foreground">
+                      SecretKey{" "}
+                      {cosQuery.data?.hasSecretKey ? `(${cosQuery.data.secretKeyMasked})` : ""}
+                    </label>
+                    <Input
+                      type="password"
+                      value={cosSecretKey}
+                      onChange={(e) => setCosSecretKey(e.target.value)}
+                      placeholder="留空则保留已保存的密钥"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-muted-foreground">路径前缀</label>
+                    <Input value={cosPrefix} onChange={(e) => setCosPrefix(e.target.value)} />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-muted-foreground">公网访问前缀 URL（可选）</label>
+                    <Input value={cosPublicUrl} onChange={(e) => setCosPublicUrl(e.target.value)} />
+                  </div>
+                </div>
+
+                <Button
+                  variant="accent"
+                  size="sm"
+                  disabled={saveCosMutation.isPending}
+                  onClick={() => saveCosMutation.mutate()}
+                >
+                  保存存储配置
+                </Button>
+              </section>
+            )}
+
+            {/* MCP & OpenAPI */}
+            {section === "mcp" && (
+              <section className="space-y-5">
+                <div className="border-b border-border/60 pb-3">
+                  <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                    OpenAPI 与 MCP Server 接入
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    MCP 端点：
+                    <code className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-foreground">
+                      {window.location.origin}/api/openapi/mcp
+                    </code>
+                    {" · "}EPUB 导入：
+                    <code className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-foreground">
+                      POST /api/openapi/v1/books
+                    </code>
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    value={newTokenName}
+                    onChange={(e) => setNewTokenName(e.target.value)}
+                    placeholder="Token 备注名称（如 Claude Desktop）"
+                    className="sm:max-w-xs"
+                  />
+                  <Button
+                    variant="accent"
+                    size="sm"
+                    disabled={!newTokenName.trim() || createMcpTokenMutation.isPending}
+                    onClick={() => createMcpTokenMutation.mutate(newTokenName.trim())}
+                  >
+                    生成 Token
                   </Button>
                 </div>
-              </div>
-            </section>
 
-            <section className="rounded-lg border border-border bg-card p-5">
-              <div className="flex items-center gap-2">
-                <Info className="size-4 text-muted-foreground" />
-                <h2 className="text-sm font-semibold">系统版本</h2>
+                {createdTokenSecret && (
+                  <div className="space-y-2 rounded-r-md border-l-2 border-editorial-amber bg-editorial-amber-soft/50 px-3.5 py-3">
+                    <p className="text-xs font-medium text-foreground">
+                      新 Token 仅展示一次，请立即复制保存：
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Input readOnly value={createdTokenSecret} className="font-mono text-xs" />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(createdTokenSecret);
+                          toast.success("已复制 Token");
+                        }}
+                      >
+                        <Copy className="size-3.5" />
+                        复制
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="divide-y divide-border/55 border-t border-border/55">
+                  {(mcpTokensQuery.data ?? []).length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">
+                      暂无已创建的访问令牌
+                    </p>
+                  ) : (
+                    (mcpTokensQuery.data ?? []).map((t) => (
+                      <div key={t.id} className="flex items-center justify-between gap-2 py-3.5">
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-medium text-foreground">{t.name}</p>
+                          <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                            {t.tokenPrefix}
+                            {t.lastUsedAt
+                              ? ` · 最近使用 ${new Date(t.lastUsedAt).toLocaleString("zh-CN")}`
+                              : " · 尚未使用"}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => revokeMcpTokenMutation.mutate(t.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                          吊销
+                        </Button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* Account & System */}
+            {section === "account" && (
+              <div className="space-y-10">
+                <section className="space-y-4">
+                  <div className="border-b border-border/60 pb-3">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                      当前账号
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {session?.user?.name || "Owner"}（{session?.user?.email}）
+                    </p>
+                  </div>
+                  <div className="grid max-w-sm gap-3">
+                    <Input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="当前密码"
+                    />
+                    <Input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="新密码（至少 8 位）"
+                    />
+                    <div className="pt-1">
+                      <Button
+                        variant="accent"
+                        size="sm"
+                        disabled={changingPassword}
+                        onClick={() => void handleChangePassword()}
+                      >
+                        {changingPassword ? "更新中…" : "修改登录密码"}
+                      </Button>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <div className="border-b border-border/60 pb-3">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                      系统版本
+                    </h2>
+                  </div>
+                  <dl className="grid max-w-md grid-cols-2 gap-y-2.5 text-xs">
+                    <dt className="text-muted-foreground">应用版本</dt>
+                    <dd className="font-mono text-foreground">
+                      v{versionQuery.data?.version ?? "2.0.0"}
+                    </dd>
+                    <dt className="text-muted-foreground">构建提交</dt>
+                    <dd className="truncate font-mono text-foreground">
+                      {versionQuery.data?.revision ?? "local"}
+                    </dd>
+                    <dt className="text-muted-foreground">Node 运行时</dt>
+                    <dd className="font-mono text-foreground">
+                      {versionQuery.data?.nodeVersion ?? "-"}
+                    </dd>
+                  </dl>
+                </section>
               </div>
-              <dl className="mt-3 grid grid-cols-2 gap-y-2 text-xs sm:max-w-md">
-                <dt className="text-muted-foreground">应用版本</dt>
-                <dd className="font-mono">v{versionQuery.data?.version ?? "2.0.0"}</dd>
-                <dt className="text-muted-foreground">构建提交</dt>
-                <dd className="font-mono truncate">{versionQuery.data?.revision ?? "local"}</dd>
-                <dt className="text-muted-foreground">Node 运行时</dt>
-                <dd className="font-mono">{versionQuery.data?.nodeVersion ?? "-"}</dd>
-              </dl>
-            </section>
-          </TabsContent>
-        </Tabs>
+            )}
+          </main>
+        </div>
       </div>
 
       {/* AI Provider Modal */}

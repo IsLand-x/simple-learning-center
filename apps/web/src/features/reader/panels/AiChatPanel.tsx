@@ -7,19 +7,16 @@ import type {
 } from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUp,
+  ArrowUpRight,
   BookmarkPlus,
-  Bot,
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronRight,
-  History,
   Loader2,
-  MessageSquarePlus,
-  Quote,
-  Send,
+  Plus,
   Square,
   Trash2,
-  Wrench,
   X,
   XCircle,
 } from "lucide-react";
@@ -41,7 +38,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Textarea } from "@/components/ui/textarea";
 import {
   queryKeys,
   useAiProvidersQuery,
@@ -63,6 +59,12 @@ const EFFORT_LABELS: Record<AiReasoningEffort, string> = {
   max: "最大",
 };
 
+const STARTER_PROMPTS = [
+  "梳理本章核心论点与逻辑脉络",
+  "解释当前页面最难理解的概念",
+  "结合全书语境，提出两个值得深挖的问题",
+];
+
 function DialogueItemsView({
   items,
   fallbackContent,
@@ -81,7 +83,7 @@ function DialogueItemsView({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2.5">
       {items.map((item, idx) => {
         if (item.type === "reasoning") {
           const summaryList = Array.isArray(item.summary)
@@ -94,9 +96,9 @@ function DialogueItemsView({
             <details
               key={`r-${idx}`}
               open={active || !autoHideReasoning}
-              className="rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 text-xs"
+              className="border-l border-border/80 pl-3 py-0.5 text-xs"
             >
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground select-none">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground/85 select-none hover:text-foreground">
                 {active ? (
                   <Loader2 className="size-3 animate-spin" />
                 ) : (
@@ -104,7 +106,7 @@ function DialogueItemsView({
                 )}
                 <span>{active ? "思考中…" : "思考过程"}</span>
               </summary>
-              <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-muted-foreground/90">
+              <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-muted-foreground/80">
                 {text}
               </p>
             </details>
@@ -118,17 +120,17 @@ function DialogueItemsView({
           return (
             <div
               key={`t-${idx}`}
-              className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-[11px] text-muted-foreground"
+              className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground/80"
             >
               {failed ? (
-                <XCircle className="size-3 text-destructive" />
+                <XCircle className="size-3 shrink-0 text-destructive" />
               ) : completed ? (
-                <CheckCircle2 className="size-3 text-emerald-500" />
+                <Check className="size-3 shrink-0 text-muted-foreground/70" />
               ) : (
-                <Loader2 className="size-3 animate-spin" />
+                <Loader2 className="size-3 shrink-0 animate-spin" />
               )}
-              <Wrench className="size-2.5 opacity-70" />
-              <span className="font-mono">{name}</span>
+              <span>调用</span>
+              <span className="truncate font-mono text-[11px] text-foreground/75">{name}</span>
             </div>
           );
         }
@@ -179,6 +181,11 @@ export function AiChatPanel({
   const aiPrefs = prefsQuery.data?.aiPreferences;
   const sessions = conversationsQuery.data?.sessions ?? [];
   const messages = messagesQuery.data?.messages ?? [];
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === conversationId) ?? null,
+    [sessions, conversationId],
+  );
 
   const selectedProvider = useMemo(() => {
     if (aiPrefs?.providerId) {
@@ -259,8 +266,8 @@ export function AiChatPanel({
     },
   });
 
-  const handleSend = async () => {
-    const text = input.trim();
+  const handleSend = async (overrideText?: string) => {
+    const text = (overrideText ?? input).trim();
     if (!text) return;
     if (!selectedProvider || !selectedModel) {
       toast.error("请先在设置中配置 AI 模型供应商与模型");
@@ -269,7 +276,7 @@ export function AiChatPanel({
     if (activeJob && ["queued", "running"].includes(activeJob.status)) return;
 
     const quoteToSend = pendingQuote ?? undefined;
-    setInput("");
+    if (!overrideText) setInput("");
     onClearQuote();
     followLatestRef.current = true;
 
@@ -307,7 +314,7 @@ export function AiChatPanel({
         }
       });
     } catch (err) {
-      setInput(text);
+      if (!overrideText) setInput(text);
       toast.error(err instanceof Error ? err.message : "发送失败");
     }
   };
@@ -332,66 +339,64 @@ export function AiChatPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Bot className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate text-[13px] font-medium">AI 助手</span>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="新建对话"
-            aria-label="新建对话"
-            onClick={() => {
-              setConversationId(null);
-              setActiveJob(null);
-            }}
-          >
-            <MessageSquarePlus className="size-4" />
-          </Button>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" title="历史对话" aria-label="历史对话">
-                <History className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64 max-h-80 overflow-y-auto">
-              <DropdownMenuLabel>历史对话（{sessions.length}）</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {sessions.length === 0 ? (
-                <p className="px-2 py-3 text-center text-xs text-muted-foreground">暂无历史对话</p>
-              ) : (
-                sessions.map((s) => (
-                  <DropdownMenuItem
-                    key={s.id}
-                    className={cn(
-                      "justify-between gap-2",
-                      s.id === conversationId && "bg-foreground/[0.06]",
-                    )}
-                    onClick={() => setConversationId(s.id)}
+      {/* Quiet Conversation Sub-Bar */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/55 px-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex min-w-0 max-w-[75%] cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+            >
+              <span className="truncate font-medium text-foreground/85">
+                {activeSession?.title || "新对话"}
+              </span>
+              <ChevronDown className="size-3 shrink-0 opacity-60" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64 max-h-80 overflow-y-auto">
+            <DropdownMenuLabel>对话记录（{sessions.length}）</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {sessions.length === 0 ? (
+              <p className="px-2 py-3 text-center text-xs text-muted-foreground">暂无对话记录</p>
+            ) : (
+              sessions.map((s) => (
+                <DropdownMenuItem
+                  key={s.id}
+                  className={cn(
+                    "group justify-between gap-2",
+                    s.id === conversationId && "bg-foreground/[0.06] font-medium",
+                  )}
+                  onClick={() => setConversationId(s.id)}
+                >
+                  <span className="truncate">{s.title}</span>
+                  <button
+                    type="button"
+                    title="删除对话"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeletingSessionId(s.id);
+                    }}
+                    className="rounded p-0.5 text-muted-foreground opacity-80 transition-opacity hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
                   >
-                    <span className="truncate">{s.title}</span>
-                    <button
-                      type="button"
-                      title="删除对话"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeletingSessionId(s.id);
-                      }}
-                      className="rounded p-0.5 text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </DropdownMenuItem>
+              ))
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <button
+          type="button"
+          onClick={() => {
+            setConversationId(null);
+            setActiveJob(null);
+          }}
+          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+        >
+          <Plus className="size-3.5" />
+          <span>新对话</span>
+        </button>
       </div>
 
       {/* Messages Scroll Area */}
@@ -401,54 +406,72 @@ export function AiChatPanel({
           const el = e.currentTarget;
           followLatestRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 40;
         }}
-        className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-4"
+        className="editorial-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-5"
       >
         {providers.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-            <Bot className="mb-2 size-8 text-muted-foreground/45" />
-            <p className="text-sm font-medium">尚未配置 AI 模型</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              请前往设置页添加 OpenAI 兼容供应商与模型
+          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+            <p className="font-editorial-serif text-[15px] font-medium text-foreground">
+              尚未配置伴读模型
             </p>
-            <Button variant="outline" size="sm" asChild className="mt-3">
+            <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+              前往设置页添加任意 OpenAI 兼容供应商与模型后即可开始对话
+            </p>
+            <Button variant="accent" size="sm" asChild className="mt-4">
               <Link to="/settings">前往设置</Link>
             </Button>
           </div>
         ) : messages.length === 0 && !activeJob ? (
-          <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-            <Bot className="mb-2 size-8 text-muted-foreground/45" />
-            <p className="text-sm font-medium">围绕《{book.title}》提问</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              助手可自动检索全书正文、当前章节、高亮与联网资料
-            </p>
+          <div className="flex h-full flex-col justify-center py-6">
+            <div className="mb-5">
+              <p className="font-editorial-serif text-[16px] font-medium leading-snug text-foreground">
+                与《{book.title}》对话
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                可结合全书正文、当前阅读页、你的高亮笔记与联网资料作答
+              </p>
+            </div>
+            <div className="divide-y divide-border/55 border-y border-border/55">
+              {STARTER_PROMPTS.map((promptText) => (
+                <button
+                  key={promptText}
+                  type="button"
+                  disabled={!selectedModel}
+                  onClick={() => void handleSend(promptText)}
+                  className="group flex w-full cursor-pointer items-center justify-between gap-3 py-3 text-left text-[13px] text-foreground/85 transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span>{promptText}</span>
+                  <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" />
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           <>
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={cn("flex flex-col gap-1", msg.role === "user" ? "items-end" : "items-start")}
+                className={cn(
+                  "flex flex-col gap-1.5",
+                  msg.role === "user" ? "items-end" : "items-start",
+                )}
               >
                 {msg.quote?.text && (
-                  <div className="max-w-[92%] rounded-md border border-border bg-muted/60 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-                    <div className="flex items-center gap-1 font-medium text-foreground/80">
-                      <Quote className="size-3 shrink-0" />
-                      <span className="truncate">{msg.quote.chapter || "引用原文"}</span>
+                  <div className="max-w-[92%] rounded-r-md border-l-2 border-editorial-amber/75 bg-editorial-amber-soft/50 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+                    <div className="truncate font-medium text-foreground/75">
+                      {msg.quote.chapter || "引用原文"}
                     </div>
-                    <p className="mt-0.5 line-clamp-3">{msg.quote.text}</p>
+                    <p className="mt-0.5 line-clamp-3 font-editorial-serif leading-relaxed text-foreground/85">
+                      {msg.quote.text}
+                    </p>
                   </div>
                 )}
-                <div
-                  className={cn(
-                    "max-w-[94%] rounded-lg px-3 py-2 text-[13.5px] leading-relaxed",
-                    msg.role === "user"
-                      ? "bg-muted text-foreground"
-                      : "w-full bg-transparent px-1 text-foreground",
-                  )}
-                >
-                  {msg.role === "user" ? (
+
+                {msg.role === "user" ? (
+                  <div className="max-w-[90%] rounded-2xl rounded-tr-sm bg-foreground/[0.055] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground">
                     <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-                  ) : (
+                  </div>
+                ) : (
+                  <div className="w-full text-[13.5px] leading-relaxed text-foreground">
                     <DialogueItemsView
                       items={msg.dialogueContent}
                       fallbackContent={msg.content}
@@ -456,14 +479,14 @@ export function AiChatPanel({
                       isRunning={false}
                       onImageClick={(src, alt) => setLightboxImage({ src, alt })}
                     />
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             ))}
 
             {/* Streaming Active Job */}
             {activeJob && activeJob.conversationId === conversationId && (
-              <div className="flex flex-col gap-1.5 px-1">
+              <div className="flex flex-col gap-2">
                 <DialogueItemsView
                   items={activeJob.dialogueContent}
                   fallbackContent={activeJob.content}
@@ -483,123 +506,130 @@ export function AiChatPanel({
         )}
       </div>
 
-      {/* Composer */}
-      <div className="shrink-0 border-t border-border p-2.5 space-y-2 bg-background">
-        {pendingQuote && (
-          <div className="flex items-start justify-between gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-xs">
-            <div className="min-w-0">
-              <span className="font-medium text-foreground/85">
-                引用 · {pendingQuote.chapter || "当前章节"}
-              </span>
-              <p className="mt-0.5 line-clamp-2 text-muted-foreground">{pendingQuote.text}</p>
+      {/* Unified Tactile Composer */}
+      <div className="safe-pb shrink-0 border-t border-border/55 bg-background px-3 py-2.5">
+        <div className="rounded-2xl border border-border/80 bg-card/75 px-3 pt-2.5 pb-2 transition-colors focus-within:border-foreground/35">
+          {pendingQuote && (
+            <div className="mb-2 flex items-start justify-between gap-2 rounded-r-md border-l-2 border-editorial-amber/80 bg-editorial-amber-soft/50 px-2.5 py-1.5 text-xs">
+              <div className="min-w-0">
+                <span className="text-[11px] font-medium text-foreground/75">
+                  {pendingQuote.chapter || "引用原文"}
+                </span>
+                <p className="mt-0.5 line-clamp-2 font-editorial-serif text-foreground/85">
+                  {pendingQuote.text}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClearQuote}
+                aria-label="移除引用"
+                className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onClearQuote}
-              aria-label="移除引用"
-              className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )}
-
-        <Textarea
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder="输入问题…（Enter 发送，Shift+Enter 换行）"
-          className="min-h-[68px] max-h-36 resize-none text-[13.5px]"
-        />
-
-        <div className="flex items-center justify-between gap-2">
-          {/* Provider -> Model selector (collapsed displays only model name) */}
-          <div className="flex min-w-0 items-center gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex h-7 max-w-[170px] cursor-pointer items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 text-xs text-foreground transition-colors hover:bg-muted"
-                >
-                  <span className="truncate">{selectedModel || "选择模型"}</span>
-                  <ChevronDown className="size-3 shrink-0 opacity-60" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuLabel>选择供应商与模型</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {providers.map((p) => (
-                  <DropdownMenuSub key={p.id}>
-                    <DropdownMenuSubTrigger>{p.name}</DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
-                      {p.models.map((m) => (
-                        <DropdownMenuItem
-                          key={m}
-                          onClick={() =>
-                            updatePrefs.mutate({
-                              aiPreferences: { providerId: p.id, model: m },
-                            })
-                          }
-                        >
-                          <span className="truncate">{m}</span>
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  title="推理强度"
-                  className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-border bg-muted/40 px-2 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <span>推理:{EFFORT_LABELS[reasoningEffort]}</span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {(Object.keys(EFFORT_LABELS) as AiReasoningEffort[]).map((level) => (
-                  <DropdownMenuItem
-                    key={level}
-                    onClick={() =>
-                      updatePrefs.mutate({ aiPreferences: { reasoningEffort: level } })
-                    }
-                  >
-                    {EFFORT_LABELS[level]}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          {isStreaming ? (
-            <Button
-              variant="destructive"
-              size="xs"
-              onClick={() => activeJob && void api.cancelAiJob(activeJob.id)}
-            >
-              <Square className="size-3" />
-              停止
-            </Button>
-          ) : (
-            <Button
-              variant="accent"
-              size="xs"
-              disabled={!input.trim() || !selectedModel}
-              onClick={() => void handleSend()}
-            >
-              <Send className="size-3" />
-              发送
-            </Button>
           )}
+
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            rows={2}
+            placeholder="围绕本书提问…（Enter 发送，Shift+Enter 换行）"
+            className="w-full max-h-36 min-h-[44px] resize-none bg-transparent text-[13.5px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/65"
+          />
+
+          <div className="mt-1 flex items-center justify-between gap-2">
+            {/* Quiet Borderless Model & Reasoning Triggers */}
+            <div className="flex min-w-0 items-center gap-0.5">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex h-7 max-w-[168px] cursor-pointer items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                  >
+                    <span className="truncate">{selectedModel || "选择模型"}</span>
+                    <ChevronDown className="size-3 shrink-0 opacity-60" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuLabel>选择供应商与模型</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {providers.map((p) => (
+                    <DropdownMenuSub key={p.id}>
+                      <DropdownMenuSubTrigger>{p.name}</DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
+                        {p.models.map((m) => (
+                          <DropdownMenuItem
+                            key={m}
+                            onClick={() =>
+                              updatePrefs.mutate({
+                                aiPreferences: { providerId: p.id, model: m },
+                              })
+                            }
+                          >
+                            <span className="truncate">{m}</span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    title="推理强度"
+                    className="flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[11.5px] text-muted-foreground/85 transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                  >
+                    <span>推理·{EFFORT_LABELS[reasoningEffort]}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  {(Object.keys(EFFORT_LABELS) as AiReasoningEffort[]).map((level) => (
+                    <DropdownMenuItem
+                      key={level}
+                      onClick={() =>
+                        updatePrefs.mutate({ aiPreferences: { reasoningEffort: level } })
+                      }
+                    >
+                      {EFFORT_LABELS[level]}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {isStreaming ? (
+              <button
+                type="button"
+                aria-label="停止生成"
+                title="停止生成"
+                onClick={() => activeJob && void api.cancelAiJob(activeJob.id)}
+                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-opacity hover:opacity-90"
+              >
+                <Square className="size-3 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-label="发送"
+                title="发送 (Enter)"
+                disabled={!input.trim() || !selectedModel}
+                onClick={() => void handleSend()}
+                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-all hover:opacity-88 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <ArrowUp className="size-4" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -624,7 +654,7 @@ export function AiChatPanel({
               <img
                 src={lightboxImage.src}
                 alt={lightboxImage.alt || ""}
-                className="max-h-[70vh] w-full rounded-md object-contain bg-muted/30"
+                className="max-h-[70vh] w-full rounded-md bg-muted/30 object-contain"
               />
               {lightboxImage.src.includes("/knowledge-maps/") && (
                 <div className="flex justify-end">

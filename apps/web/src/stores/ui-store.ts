@@ -48,6 +48,7 @@ interface UiState {
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
   activeRightPanel: ReaderRightPanelTab | null;
+  lastRightPanel: ReaderRightPanelTab;
   tocOpen: boolean;
   mobileDrawerOpen: boolean;
   mobileTocOpen: boolean;
@@ -59,7 +60,7 @@ interface UiState {
   setResolvedTheme: (resolved: ResolvedTheme) => void;
   cycleTheme: () => void;
   setActiveRightPanel: (panel: ReaderRightPanelTab | null) => void;
-  toggleRightPanel: (panel: ReaderRightPanelTab) => void;
+  toggleRightPanel: (panel?: ReaderRightPanelTab) => void;
   setTocOpen: (open: boolean) => void;
   toggleTocOpen: () => void;
   setMobileDrawerOpen: (open: boolean) => void;
@@ -71,8 +72,10 @@ export const useUiStore = create<UiState>((set, get) => ({
   navCollapsed: readStoredNavCollapsed(),
   themeMode: initialTheme,
   resolvedTheme: resolveTheme(initialTheme),
-  activeRightPanel: "ai",
-  tocOpen: true,
+  // Keep book canvas serene & spacious by default; one click opens studio drawer
+  activeRightPanel: null,
+  lastRightPanel: "ai",
+  tocOpen: false,
   mobileDrawerOpen: false,
   mobileTocOpen: false,
   commandSearchOpen: false,
@@ -101,9 +104,19 @@ export const useUiStore = create<UiState>((set, get) => ({
     get().setThemeMode(current === "dark" ? "light" : "dark");
   },
 
-  setActiveRightPanel: (panel) => set({ activeRightPanel: panel }),
+  setActiveRightPanel: (panel) =>
+    set((s) => ({
+      activeRightPanel: panel,
+      lastRightPanel: panel ?? s.lastRightPanel,
+    })),
   toggleRightPanel: (panel) =>
-    set((s) => ({ activeRightPanel: s.activeRightPanel === panel ? null : panel })),
+    set((s) => {
+      const target = panel ?? s.lastRightPanel;
+      if (s.activeRightPanel === target) {
+        return { activeRightPanel: null };
+      }
+      return { activeRightPanel: target, lastRightPanel: target };
+    }),
   setTocOpen: (open) => set({ tocOpen: open }),
   toggleTocOpen: () => set((s) => ({ tocOpen: !s.tocOpen })),
   setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),

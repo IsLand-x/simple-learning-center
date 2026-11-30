@@ -1,4 +1,4 @@
-import { BookOpen, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -38,91 +38,79 @@ export function LoginPage() {
   };
 
   return (
-    <div className="safe-pt safe-pb flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex h-16 shrink-0 items-center px-6 sm:px-10">
-        <div className="flex items-center gap-2 text-foreground">
-          <BookOpen className="size-5 stroke-[1.8]" />
-          <span className="text-[16px] leading-none font-semibold tracking-tight">读书</span>
+    <div className="safe-pt safe-pb flex min-h-dvh flex-col items-center justify-center bg-background px-6 pb-[10vh] text-foreground">
+      <div className="w-full max-w-[320px]">
+        <div className="mb-9 space-y-1.5">
+          <div className="mb-4 h-[2px] w-7 rounded-full bg-editorial-amber" />
+          <h1 className="font-editorial-serif text-[26px] leading-tight font-semibold tracking-tight text-foreground">
+            个人书房
+          </h1>
+          <p className="text-[13px] text-muted-foreground">私密阅读与思考空间</p>
         </div>
-      </header>
 
-      <main className="flex flex-1 flex-col items-center justify-center px-6 pb-20">
-        <div className="w-full max-w-[340px]">
-          <div className="mb-7 flex flex-col items-start">
-            <div className="mb-4 flex size-11 items-center justify-center rounded-xl border border-border/80 bg-muted/60">
-              <BookOpen className="size-5 text-foreground" />
-            </div>
-            <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-foreground">
-              登录学习中心
-            </h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              私密自托管阅读工作台，仅限管理员账号登录
-            </p>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="email" className="text-xs font-medium text-muted-foreground">
+              邮箱
+            </label>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              autoFocus
+              required
+              placeholder="name@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-11 rounded-lg px-3.5"
+            />
           </div>
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="email" className="text-xs font-medium text-muted-foreground">
-                邮箱
-              </label>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="password" className="text-xs font-medium text-muted-foreground">
+              密码
+            </label>
+            <div className="relative">
               <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                autoFocus
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
                 required
-                placeholder="输入你的邮箱地址"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="h-10 rounded-lg border-border/80 bg-transparent px-3"
+                placeholder="输入登录密码"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-11 rounded-lg pr-11 pl-3.5"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                title={showPassword ? "隐藏密码" : "显示密码"}
+                aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                className="absolute top-1/2 right-2 -translate-y-1/2 flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
             </div>
+          </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="password" className="text-xs font-medium text-muted-foreground">
-                密码
-              </label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  required
-                  placeholder="输入登录密码"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-10 rounded-lg border-border/80 bg-transparent pr-10 pl-3"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  title={showPassword ? "隐藏密码" : "显示密码"}
-                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-1 text-muted-foreground outline-none transition-colors hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={submitting}
-              className="mt-2 h-10 w-full rounded-lg"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  登录中…
-                </>
-              ) : (
-                "继续"
-              )}
-            </Button>
-          </form>
-        </div>
-      </main>
+          <Button
+            type="submit"
+            variant="accent"
+            size="lg"
+            disabled={submitting}
+            className="mt-2 w-full rounded-lg"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                正在进入…
+              </>
+            ) : (
+              "进入书房"
+            )}
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }

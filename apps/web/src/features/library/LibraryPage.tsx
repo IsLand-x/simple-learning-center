@@ -2,27 +2,27 @@ import type { BookItem, BookList } from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
-  BookOpen,
-  BookPlus,
+  Bookmark,
   Check,
   Copy,
   FolderPlus,
-  Library,
   Loader2,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
+  Plus,
   RotateCcw,
   Search,
   Share2,
-  Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { BookCover } from "@/components/BookCover";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -47,12 +47,6 @@ import { cn } from "@/lib/utils";
 
 type ShelfTab = "reading" | "archived" | "lists" | "trash";
 
-function formatFileSize(bytes: number) {
-  if (!bytes) return "";
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function LibraryPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -60,8 +54,10 @@ export function LibraryPage() {
 
   const [tab, setTab] = useState<ShelfTab>("reading");
   const [search, setSearch] = useState("");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [draggingOver, setDraggingOver] = useState(false);
 
   // Dialog states
   const [renamingBook, setRenamingBook] = useState<BookItem | null>(null);
@@ -93,7 +89,7 @@ export function LibraryPage() {
     mutationFn: () => api.createDemoBook(),
     onSuccess: (book) => {
       void qc.invalidateQueries({ queryKey: queryKeys.books });
-      toast.success("已添加示范书");
+      toast.success("已打开示范书");
       navigate(`/books/${book.id}`);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "创建示范书失败"),
@@ -136,7 +132,7 @@ export function LibraryPage() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.books });
       void qc.invalidateQueries({ queryKey: queryKeys.trashBooks });
-      toast.success("已彻底删除书籍及所有关联记录");
+      toast.success("已彻底删除书籍及关联数据");
       setConfirmPermanentDelete(null);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "删除失败"),
@@ -215,6 +211,8 @@ export function LibraryPage() {
     }
   };
 
+  const readingCount = useMemo(() => books.filter((b) => !b.archivedAt).length, [books]);
+
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
     const matchQuery = (b: BookItem) =>
@@ -237,119 +235,223 @@ export function LibraryPage() {
   const activeList = bookLists.find((l) => l.id === selectedListId) ?? null;
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
-      <div className="mx-auto max-w-[1180px] px-4 py-5 md:px-7 md:py-6">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">书架</h1>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              共 {books.filter((b) => !b.archivedAt).length} 本在读书籍
-              {bookLists.length > 0 ? ` · ${bookLists.length} 个书单` : ""}
-            </p>
-          </div>
+    <div
+      className="editorial-scroll relative h-full overflow-y-auto bg-background"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDraggingOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDraggingOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDraggingOver(false);
+        void handleFilesSelected(e.dataTransfer.files);
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".epub,application/epub+zip"
+        multiple
+        className="hidden"
+        onChange={(e) => void handleFilesSelected(e.target.files)}
+      />
 
-          <div className="flex items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".epub,application/epub+zip"
-              multiple
-              className="hidden"
-              onChange={(e) => void handleFilesSelected(e.target.files)}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={createDemoMutation.isPending}
-              onClick={() => createDemoMutation.mutate()}
-            >
-              <Sparkles className="size-3.5" />
-              示范书
-            </Button>
-            <Button
-              variant="accent"
-              size="sm"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Upload className="size-3.5" />
-              )}
-              {uploading ? "导入中…" : "导入 EPUB"}
-            </Button>
+      {/* Subtle Drag & Drop Overlay */}
+      {draggingOver && (
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-background/85 backdrop-blur-xs">
+          <div className="rounded-2xl border border-dashed border-foreground/30 px-10 py-8 text-center">
+            <Upload className="mx-auto mb-2.5 size-6 text-foreground/75" />
+            <p className="font-editorial-serif text-base font-medium">松开鼠标导入 EPUB 电子书</p>
           </div>
         </div>
+      )}
 
-        {/* Filter Bar + Search */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5">
+      <div className="mx-auto max-w-[1200px] px-4 pt-4 pb-10 md:px-10 md:pt-8 md:pb-14">
+        {/* Top Masthead */}
+        <header className="flex h-11 items-center justify-between gap-3">
+          {mobileSearchOpen ? (
+            <div className="flex w-full items-center gap-2 md:hidden">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  autoFocus
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜索书名或作者…"
+                  className="h-9 rounded-full border-transparent bg-foreground/[0.05] pl-9 pr-3"
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setMobileSearchOpen(false);
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2.5">
+                <h1 className="font-editorial-serif text-[22px] font-semibold tracking-tight text-foreground md:text-[26px]">
+                  书架
+                </h1>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {readingCount} 本在读
+                </span>
+              </div>
+
+              {/* Desktop actions */}
+              <div className="hidden items-center gap-2 md:flex">
+                <div className="relative w-52">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/75" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="搜索书名或作者"
+                    className="h-8 rounded-full border-transparent bg-foreground/[0.04] pl-8 pr-7 text-[13px] focus-visible:border-border/80 focus-visible:bg-background"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      aria-label="清空搜索"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={createDemoMutation.isPending}
+                  onClick={() => createDemoMutation.mutate()}
+                >
+                  示范书
+                </Button>
+
+                <Button
+                  variant="accent"
+                  size="sm"
+                  className="rounded-full px-3.5"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploading ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="size-3.5" />
+                  )}
+                  {uploading ? "导入中…" : "导入 EPUB"}
+                </Button>
+              </div>
+
+              {/* Mobile compact actions */}
+              <div className="flex items-center gap-1 md:hidden">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="搜索书籍"
+                  onClick={() => setMobileSearchOpen(true)}
+                >
+                  <Search className="size-[18px]" />
+                </Button>
+                <Button
+                  variant="accent"
+                  size="sm"
+                  className="h-8 rounded-full px-3 text-xs"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploading ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="size-3.5" />
+                  )}
+                  导入
+                </Button>
+              </div>
+            </>
+          )}
+        </header>
+
+        {/* Quiet Editorial Underline Navigation */}
+        <div className="mt-4 flex items-center justify-between border-b border-border/65 md:mt-6">
+          <div className="no-scrollbar flex items-center gap-6 overflow-x-auto">
             {(
               [
                 { id: "reading", label: "在读" },
                 { id: "archived", label: "已归档" },
-                { id: "lists", label: "书单" },
+                { id: "lists", label: "书单", count: bookLists.length },
                 { id: "trash", label: "回收站" },
               ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setTab(item.id);
-                  if (item.id === "lists" && !selectedListId && bookLists[0]) {
-                    setSelectedListId(bookLists[0].id);
-                  }
-                }}
-                className={cn(
-                  "h-7 cursor-pointer rounded-md px-3 text-xs font-medium transition-all",
-                  tab === item.id
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索书名或作者…"
-              className="h-8 pl-8 text-xs"
-            />
+            ).map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.id);
+                    if (item.id === "lists" && !selectedListId && bookLists[0]) {
+                      setSelectedListId(bookLists[0].id);
+                    }
+                  }}
+                  className={cn(
+                    "relative shrink-0 cursor-pointer pb-2.5 text-[13.5px] transition-colors",
+                    active
+                      ? "font-medium text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span>{item.label}</span>
+                  {"count" in item && item.count > 0 && (
+                    <span className="ml-1 text-[11px] tabular-nums opacity-60">{item.count}</span>
+                  )}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-foreground" />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Book Lists Navigation Bar */}
+        {/* Book Lists Horizontal Pills */}
         {tab === "lists" && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            {bookLists.map((list) => (
-              <button
-                key={list.id}
-                type="button"
-                onClick={() => setSelectedListId(list.id)}
-                className={cn(
-                  "flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
-                  selectedListId === list.id
-                    ? "border-foreground/30 bg-accent text-foreground"
-                    : "border-border bg-background text-muted-foreground hover:bg-muted",
-                )}
-              >
-                <Library className="size-3.5" />
-                <span>{list.name}</span>
-                <span className="text-[11px] opacity-65">{list.bookIds.length}</span>
-              </button>
-            ))}
+            {bookLists.map((list) => {
+              const active = selectedListId === list.id;
+              return (
+                <button
+                  key={list.id}
+                  type="button"
+                  onClick={() => setSelectedListId(list.id)}
+                  className={cn(
+                    "flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs transition-colors",
+                    active
+                      ? "border-foreground bg-foreground text-background font-medium"
+                      : "border-border/80 bg-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                  )}
+                >
+                  <span>{list.name}</span>
+                  <span className="tabular-nums opacity-65">{list.bookIds.length}</span>
+                </button>
+              );
+            })}
             <Button
-              variant="outline"
+              variant="ghost"
               size="xs"
-              className="rounded-full"
+              className="rounded-full text-muted-foreground hover:text-foreground"
               onClick={() => {
                 setEditingList(null);
                 setListName("");
@@ -361,8 +463,9 @@ export function LibraryPage() {
               <FolderPlus className="size-3.5" />
               新建书单
             </Button>
+
             {activeList && (
-              <div className="ml-auto flex items-center gap-1.5">
+              <div className="ml-auto flex items-center gap-1">
                 <Button
                   variant="ghost"
                   size="xs"
@@ -375,16 +478,15 @@ export function LibraryPage() {
                   }}
                 >
                   <Pencil className="size-3.5" />
-                  编辑书单
+                  编辑
                 </Button>
                 <Button
                   variant="ghost"
                   size="xs"
-                  className="text-destructive hover:text-destructive"
+                  className="text-muted-foreground hover:text-destructive"
                   onClick={() => deleteListMutation.mutate(activeList.id)}
                 >
                   <Trash2 className="size-3.5" />
-                  删除
                 </Button>
               </div>
             )}
@@ -392,59 +494,73 @@ export function LibraryPage() {
         )}
 
         {tab === "lists" && activeList?.note && (
-          <p className="mt-2 text-xs text-muted-foreground">{activeList.note}</p>
+          <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
+            {activeList.note}
+          </p>
         )}
 
-        {/* Loading state */}
+        {/* Loading Skeleton Grid */}
         {(booksQuery.isLoading || (tab === "trash" && trashQuery.isLoading)) && (
-          <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-44 rounded-lg" />
+          <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 md:gap-x-7 md:gap-y-10 lg:grid-cols-5 xl:grid-cols-6">
+            {Array.from({ length: 12 }).map((_, idx) => (
+              <div key={idx} className="space-y-2.5">
+                <Skeleton className="aspect-[2/3] w-full rounded-[4px]" />
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="h-3 w-1/2" />
+              </div>
             ))}
           </div>
         )}
 
-        {/* Empty state */}
+        {/* Editorial Empty State */}
         {!booksQuery.isLoading && filteredBooks.length === 0 && (
-          <div className="flex min-h-[340px] flex-col items-center justify-center text-center">
-            <BookOpen className="mb-3 size-9 text-muted-foreground/45 stroke-[1.5]" />
-            <p className="text-sm font-medium text-foreground">
+          <div className="flex min-h-[380px] flex-col items-center justify-center px-4 text-center">
+            <p className="font-editorial-serif text-lg font-medium text-foreground">
               {tab === "trash"
-                ? "回收站为空"
+                ? "回收站空空如也"
                 : tab === "archived"
-                  ? "暂无已归档书籍"
+                  ? "暂无已归档藏书"
                   : tab === "lists"
                     ? bookLists.length === 0
-                      ? "还没有创建书单"
-                      : "该书单暂未添加书籍"
+                      ? "按主题整理你的第一份书单"
+                      : "这份书单还没有收入书籍"
                     : search
-                      ? "没有匹配的书籍"
-                      : "书架还是空的"}
+                      ? `未找到与「${search}」相关的书籍`
+                      : "把第一本电子书放上书架"}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-2 max-w-xs text-[13px] leading-relaxed text-muted-foreground">
               {tab === "reading" && !search
-                ? "导入本地 EPUB 电子书，或打开示范书开始体验"
+                ? "支持将本地 EPUB 文件直接拖入此页面，或先翻阅示范书感受阅读体验。"
                 : tab === "trash"
-                  ? "移入回收站的书籍会保留 30 天，期间可随时恢复"
+                  ? "移入回收站的书籍与批注会保留 30 天，随时可无损恢复。"
                   : ""}
             </p>
             {tab === "reading" && !search && (
-              <div className="mt-4 flex gap-2">
-                <Button variant="accent" size="sm" onClick={() => fileInputRef.current?.click()}>
-                  <BookPlus className="size-3.5" />
-                  导入第一本 EPUB
+              <div className="mt-5 flex items-center gap-2.5">
+                <Button
+                  variant="accent"
+                  size="sm"
+                  className="rounded-full px-4"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  导入 EPUB
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => createDemoMutation.mutate()}>
-                  打开示范书
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full px-4"
+                  onClick={() => createDemoMutation.mutate()}
+                >
+                  翻阅示范书
                 </Button>
               </div>
             )}
           </div>
         )}
 
-        {/* Books Grid: 2-column cover flow on mobile, rich cards on desktop */}
+        {/* Tactile 2:3 Cover-First Editorial Bookshelf */}
         {filteredBooks.length > 0 && (
-          <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
+          <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:mt-7 md:grid-cols-4 md:gap-x-7 md:gap-y-10 lg:grid-cols-5 xl:grid-cols-6">
             {filteredBooks.map((book) => {
               const coverSrc = book.coverDataUrl || book.coverUrl || undefined;
               const pct = Math.min(100, Math.max(0, Math.round(book.progress)));
@@ -455,156 +571,137 @@ export function LibraryPage() {
                     if (tab !== "trash") navigate(`/books/${book.id}`);
                   }}
                   className={cn(
-                    "group flex flex-col md:flex-row md:min-h-[172px] md:gap-4 md:rounded-lg md:border md:border-border md:bg-card md:p-4 transition-colors",
-                    tab !== "trash" && "cursor-pointer md:hover:bg-muted/40",
+                    "group relative flex flex-col",
+                    tab !== "trash" && "cursor-pointer",
                   )}
                 >
-                  {/* Cover */}
-                  <div className="book-cover-spine relative aspect-[3/4] w-full shrink-0 overflow-hidden border border-border/80 bg-muted md:h-[140px] md:w-[100px] md:aspect-auto">
-                    {coverSrc ? (
-                      <img
-                        src={coverSrc}
-                        alt={book.title}
-                        loading="lazy"
-                        className="size-full object-cover"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = "none";
-                        }}
-                      />
-                    ) : null}
-                    <div className="flex size-full flex-col justify-between p-2.5 text-muted-foreground">
-                      <BookOpen className="size-4 opacity-50" />
-                      <span className="line-clamp-3 text-[11px] leading-snug font-medium text-foreground/80">
-                        {book.title}
-                      </span>
-                    </div>
+                  <div className="relative">
+                    <BookCover
+                      seed={book.id}
+                      title={book.title}
+                      author={book.author}
+                      coverSrc={coverSrc}
+                      progress={tab !== "trash" ? pct : 0}
+                      interactive={tab !== "trash"}
+                    />
+
+                    {/* Subtle editorial bookmark ribbon for pinned books */}
                     {book.pinnedAt && tab !== "trash" && (
-                      <span className="absolute top-1.5 left-1.5 rounded bg-background/90 p-1 text-foreground shadow-xs">
-                        <Pin className="size-3" />
+                      <span
+                        title="已置顶"
+                        className="pointer-events-none absolute top-0 left-2.5 z-[4] flex h-5 w-4 items-center justify-center rounded-b-[3px] bg-editorial-amber text-white shadow-xs"
+                      >
+                        <Bookmark className="size-2.5 fill-current" />
                       </span>
                     )}
-                  </div>
 
-                  {/* Metadata */}
-                  <div className="mt-2 flex min-w-0 flex-1 flex-col justify-between md:mt-0">
-                    <div className="min-w-0">
-                      <div className="flex items-start justify-between gap-1">
-                        <h2 className="line-clamp-2 text-[13.5px] leading-snug font-semibold text-foreground md:text-[14.5px]">
-                          {book.title}
-                        </h2>
-
-                        {/* Card actions */}
-                        <div onClick={(e) => e.stopPropagation()}>
-                          {tab === "trash" ? (
-                            <div className="flex items-center gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                title="恢复书籍"
-                                aria-label="恢复书籍"
-                                onClick={() => restoreBookMutation.mutate(book.id)}
-                              >
-                                <RotateCcw className="size-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="text-destructive hover:text-destructive"
-                                title="彻底删除"
-                                aria-label="彻底删除"
-                                onClick={() => setConfirmPermanentDelete(book)}
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            </div>
-                          ) : (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label="更多操作"
-                                  className="shrink-0 opacity-70 hover:opacity-100"
-                                >
-                                  <MoreHorizontal className="size-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    setRenamingBook(book);
-                                    setRenameTitle(book.title);
-                                    setRenameAuthor(book.author);
-                                  }}
-                                >
-                                  <Pencil />
-                                  编辑书名与作者
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    updateBookMutation.mutate({
-                                      id: book.id,
-                                      input: { pinned: !book.pinnedAt },
-                                    })
-                                  }
-                                >
-                                  {book.pinnedAt ? <PinOff /> : <Pin />}
-                                  {book.pinnedAt ? "取消置顶" : "置顶"}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    updateBookMutation.mutate({
-                                      id: book.id,
-                                      input: { archived: !book.archivedAt },
-                                    })
-                                  }
-                                >
-                                  <Archive />
-                                  {book.archivedAt ? "移出归档" : "归档"}
-                                </DropdownMenuItem>
-                                {book.kind === "epub" && (
-                                  <DropdownMenuItem onClick={() => void openShareModal(book)}>
-                                    <Share2 />
-                                    公开分享链接
-                                  </DropdownMenuItem>
-                                )}
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  className="text-destructive focus:text-destructive"
-                                  onClick={() => setConfirmTrash(book)}
-                                >
-                                  <Trash2 />
-                                  移入回收站
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
+                    {/* Desktop hover glassmorphic menu / Trash quick actions */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className={cn(
+                        "absolute top-2 right-2 z-[5] transition-opacity duration-150",
+                        tab === "trash"
+                          ? "opacity-100"
+                          : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100",
+                      )}
+                    >
+                      {tab === "trash" ? (
+                        <div className="flex items-center gap-1 rounded-full bg-background/90 p-0.5 shadow-sm backdrop-blur-sm">
+                          <button
+                            type="button"
+                            title="恢复书籍"
+                            aria-label="恢复书籍"
+                            onClick={() => restoreBookMutation.mutate(book.id)}
+                            className="flex size-7 cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-foreground/10"
+                          >
+                            <RotateCcw className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="彻底删除"
+                            aria-label="彻底删除"
+                            onClick={() => setConfirmPermanentDelete(book)}
+                            className="flex size-7 cursor-pointer items-center justify-center rounded-full text-destructive hover:bg-destructive/10"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
                         </div>
-                      </div>
-
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {book.author || "未知作者"}
-                      </p>
-                      {book.currentChapter && (
-                        <p className="mt-1.5 hidden truncate text-[11.5px] text-muted-foreground/85 md:block">
-                          {book.currentChapter}
-                        </p>
+                      ) : (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label="书籍操作"
+                              className="flex size-7 cursor-pointer items-center justify-center rounded-full bg-background/85 text-foreground shadow-xs ring-1 ring-black/8 backdrop-blur-sm transition-colors hover:bg-background"
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setRenamingBook(book);
+                                setRenameTitle(book.title);
+                                setRenameAuthor(book.author);
+                              }}
+                            >
+                              <Pencil />
+                              编辑书名与作者
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                updateBookMutation.mutate({
+                                  id: book.id,
+                                  input: { pinned: !book.pinnedAt },
+                                })
+                              }
+                            >
+                              {book.pinnedAt ? <PinOff /> : <Pin />}
+                              {book.pinnedAt ? "取消置顶" : "置顶"}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                updateBookMutation.mutate({
+                                  id: book.id,
+                                  input: { archived: !book.archivedAt },
+                                })
+                              }
+                            >
+                              <Archive />
+                              {book.archivedAt ? "移出归档" : "归档"}
+                            </DropdownMenuItem>
+                            {book.kind === "epub" && (
+                              <DropdownMenuItem onClick={() => void openShareModal(book)}>
+                                <Share2 />
+                                公开分享链接
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="text-destructive focus:text-destructive"
+                              onClick={() => setConfirmTrash(book)}
+                            >
+                              <Trash2 />
+                              移入回收站
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       )}
                     </div>
+                  </div>
 
-                    <div className="mt-2 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
-                        <span>阅读进度 {pct}%</span>
-                        {book.fileSize > 0 && (
-                          <span className="hidden md:inline">{formatFileSize(book.fileSize)}</span>
-                        )}
-                      </div>
-                      <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-[#2383e2] transition-all dark:bg-blue-400"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
+                  {/* Clean Editorial Metadata Beneath Cover */}
+                  <div className="mt-2.5 min-w-0">
+                    <h2 className="line-clamp-2 text-[13.5px] leading-[1.38] font-medium text-foreground">
+                      {book.title}
+                    </h2>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+                      <span className="truncate">{book.author || "未知作者"}</span>
+                      {tab !== "trash" && (
+                        <span className="shrink-0 tabular-nums opacity-75">
+                          {pct === 0 ? "未读" : pct >= 100 ? "已读完" : `${pct}%`}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -616,7 +713,7 @@ export function LibraryPage() {
 
       {/* Rename Book Dialog */}
       <Dialog open={Boolean(renamingBook)} onOpenChange={(o) => !o && setRenamingBook(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogTitle>编辑书籍信息</DialogTitle>
           <div className="flex flex-col gap-3 pt-1">
             <div className="flex flex-col gap-1.5">
@@ -660,10 +757,10 @@ export function LibraryPage() {
 
       {/* Share Book Dialog */}
       <Dialog open={Boolean(sharingBook)} onOpenChange={(o) => !o && setSharingBook(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogTitle>公开分享《{sharingBook?.title}》</DialogTitle>
           <DialogDescription>
-            持有分享链接的访客可查看封面与简介并下载 EPUB 原文件，不会暴露你的高亮、评论与 AI 对话。
+            持有链接的访客可查看封面与书目简介并下载 EPUB 原文件，不会暴露你的高亮、评论与 AI 对话。
           </DialogDescription>
           {shareLoading ? (
             <Skeleton className="h-9 w-full" />
@@ -739,7 +836,7 @@ export function LibraryPage() {
 
       {/* Book List Editor Dialog */}
       <Dialog open={listDialogOpen} onOpenChange={setListDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogTitle>{editingList ? "编辑书单" : "新建书单"}</DialogTitle>
           <div className="flex flex-col gap-3 pt-1">
             <div className="flex flex-col gap-1.5">
@@ -761,11 +858,11 @@ export function LibraryPage() {
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-medium text-muted-foreground">
-                包含书籍（已选 {listBookIds.length} 本）
+                收入书籍（已选 {listBookIds.length} 本）
               </label>
-              <div className="max-h-48 overflow-y-auto rounded-md border border-border p-1">
+              <div className="editorial-scroll max-h-48 overflow-y-auto divide-y divide-border/50 rounded-lg border border-border/75">
                 {books.length === 0 ? (
-                  <p className="p-3 text-center text-xs text-muted-foreground">暂无可选书籍</p>
+                  <p className="p-4 text-center text-xs text-muted-foreground">暂无可选书籍</p>
                 ) : (
                   books.map((b) => {
                     const checked = listBookIds.includes(b.id);
@@ -778,10 +875,10 @@ export function LibraryPage() {
                             checked ? prev.filter((id) => id !== b.id) : [...prev, b.id],
                           )
                         }
-                        className="flex w-full cursor-pointer items-center justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-muted"
+                        className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-foreground/[0.03]"
                       >
                         <span className="truncate">{b.title}</span>
-                        {checked && <Check className="size-3.5 shrink-0 text-[#2383e2]" />}
+                        {checked && <Check className="size-3.5 shrink-0 text-foreground" />}
                       </button>
                     );
                   })
@@ -805,7 +902,6 @@ export function LibraryPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Trash Confirm */}
       <ConfirmDialog
         open={Boolean(confirmTrash)}
         onOpenChange={(o) => !o && setConfirmTrash(null)}
@@ -817,7 +913,6 @@ export function LibraryPage() {
         onConfirm={() => confirmTrash && trashBookMutation.mutate(confirmTrash.id)}
       />
 
-      {/* Permanent Delete Confirm */}
       <ConfirmDialog
         open={Boolean(confirmPermanentDelete)}
         onOpenChange={(o) => !o && setConfirmPermanentDelete(null)}

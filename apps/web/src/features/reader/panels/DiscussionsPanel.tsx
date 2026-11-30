@@ -1,6 +1,6 @@
 import type { DiscussionItem } from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MessagesSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { MarkdownContent } from "@/components/MarkdownContent";
@@ -59,29 +59,29 @@ export function DiscussionsPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
-        <div className="flex items-center gap-1.5">
-          <MessagesSquare className="size-4 text-muted-foreground" />
-          <span className="text-[13px] font-medium">讨论（{discussions.length}）</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xs"
+      {/* Slim Action Bar */}
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/55 px-4">
+        <span className="text-[11px] text-muted-foreground/80">
+          共 {discussions.length} 条讨论
+        </span>
+        <button
+          type="button"
           onClick={() => {
             setEditingId(null);
             setQuestion("");
             setContent("");
             setCreating((v) => !v);
           }}
+          className="flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
         >
           <Plus className="size-3.5" />
-          新建
-        </Button>
+          <span>新建讨论</span>
+        </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+      <div className="editorial-scroll min-h-0 flex-1 overflow-y-auto">
         {creating && (
-          <div className="rounded-lg border border-border bg-card p-3 space-y-2">
+          <div className="space-y-2.5 border-b border-border/60 bg-foreground/[0.02] px-4 py-3.5">
             <Input
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
@@ -111,85 +111,93 @@ export function DiscussionsPanel({
         )}
 
         {discussions.length === 0 && !creating ? (
-          <div className="flex h-full flex-col items-center justify-center p-6 text-center text-muted-foreground">
-            <MessagesSquare className="mb-2 size-7 opacity-40" />
-            <p className="text-xs">
-              在 AI 对话中说「保存到讨论」，或点击右上角手动整理问答卡片
+          <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              在伴读对话中说「保存到讨论」，或点击右上角手动整理深度问答
             </p>
           </div>
         ) : (
-          discussions.map((d) => {
-            const isEditing = editingId === d.id;
-            return (
-              <div key={d.id} className="rounded-lg border border-border bg-card p-3 space-y-2">
-                {isEditing ? (
-                  <div className="space-y-2">
-                    <Input
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                    <Textarea
-                      value={content}
-                      onChange={(e) => setContent(e.target.value)}
-                      className="min-h-[100px] text-xs"
-                    />
-                    <div className="flex justify-end gap-1.5">
-                      <Button variant="ghost" size="xs" onClick={() => setEditingId(null)}>
-                        取消
-                      </Button>
-                      <Button
-                        variant="accent"
-                        size="xs"
-                        disabled={!question.trim() || !content.trim()}
-                        onClick={() => updateMutation.mutate(d.id)}
-                      >
-                        保存
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-[13.5px] font-semibold leading-snug">{d.question}</h3>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => {
-                            setCreating(false);
-                            setEditingId(d.id);
-                            setQuestion(d.question);
-                            setContent(d.content);
-                          }}
-                        >
-                          <Pencil className="size-3" />
+          <div className="divide-y divide-border/55">
+            {discussions.map((d) => {
+              const isEditing = editingId === d.id;
+              return (
+                <article
+                  key={d.id}
+                  className="group space-y-2 px-4 py-4 transition-colors hover:bg-foreground/[0.015]"
+                >
+                  {isEditing ? (
+                    <div className="space-y-2.5">
+                      <Input
+                        value={question}
+                        onChange={(e) => setQuestion(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                      <Textarea
+                        value={content}
+                        onChange={(e) => setContent(e.target.value)}
+                        className="min-h-[100px] text-xs"
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <Button variant="ghost" size="xs" onClick={() => setEditingId(null)}>
+                          取消
                         </Button>
                         <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-muted-foreground hover:text-destructive"
-                          onClick={() => deleteMutation.mutate(d.id)}
+                          variant="accent"
+                          size="xs"
+                          disabled={!question.trim() || !content.trim()}
+                          onClick={() => updateMutation.mutate(d.id)}
                         >
-                          <Trash2 className="size-3" />
+                          保存
                         </Button>
                       </div>
                     </div>
-                    <MarkdownContent content={d.content} className="text-[13px]" />
-                    {d.source?.chapter && (
-                      <button
-                        type="button"
-                        onClick={() => d.source.cfi && onJumpToCfi(d.source.cfi)}
-                        className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground"
-                      >
-                        出处：{d.source.chapter}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            );
-          })
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-editorial-serif text-[14.5px] font-medium leading-snug text-foreground">
+                          {d.question}
+                        </h3>
+                        <div className="flex shrink-0 items-center gap-0.5 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title="编辑讨论"
+                            onClick={() => {
+                              setCreating(false);
+                              setEditingId(d.id);
+                              setQuestion(d.question);
+                              setContent(d.content);
+                            }}
+                          >
+                            <Pencil className="size-3" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title="删除讨论"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => deleteMutation.mutate(d.id)}
+                          >
+                            <Trash2 className="size-3" />
+                          </Button>
+                        </div>
+                      </div>
+                      <MarkdownContent content={d.content} className="text-[13px]" />
+                      {d.source?.chapter && (
+                        <button
+                          type="button"
+                          onClick={() => d.source.cfi && onJumpToCfi(d.source.cfi)}
+                          className="block cursor-pointer border-l-2 border-editorial-amber/60 pl-2 text-left text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          出处：{d.source.chapter}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
         )}
       </div>
     </div>

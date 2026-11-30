@@ -9,7 +9,7 @@ import {
   type Node,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Loader2, Network, Sparkles, Trash2 } from "lucide-react";
+import { Loader2, Sparkles, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -40,10 +40,10 @@ function flattenTocItems(items: TocItem[], depth = 0): Array<{ id: string; label
 function buildDagreGraph(mindMap: ChapterMindMap): { nodes: Node[]; edges: Edge[] } {
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({ rankdir: "LR", ranksep: 60, nodesep: 24 });
+  g.setGraph({ rankdir: "LR", ranksep: 64, nodesep: 24 });
 
   for (const n of mindMap.nodes) {
-    g.setNode(n.id, { width: 210, height: 52 });
+    g.setNode(n.id, { width: 212, height: 52 });
   }
   const edges: Edge[] = [];
   for (const n of mindMap.nodes) {
@@ -54,6 +54,11 @@ function buildDagreGraph(mindMap: ChapterMindMap): { nodes: Node[]; edges: Edge[
         source: n.parentId,
         target: n.id,
         type: "smoothstep",
+        style: {
+          stroke: "var(--muted-foreground)",
+          strokeOpacity: 0.42,
+          strokeWidth: 1.4,
+        },
       });
     }
   }
@@ -61,18 +66,24 @@ function buildDagreGraph(mindMap: ChapterMindMap): { nodes: Node[]; edges: Edge[
 
   const nodes: Node[] = mindMap.nodes.map((n) => {
     const pos = g.node(n.id);
+    const isRoot = n.parentId === null;
     return {
       id: n.id,
-      position: { x: (pos?.x ?? 0) - 105, y: (pos?.y ?? 0) - 26 },
+      position: { x: (pos?.x ?? 0) - 106, y: (pos?.y ?? 0) - 26 },
       data: { label: n.title, raw: n },
       style: {
-        width: 210,
-        fontSize: "12px",
-        padding: "8px 10px",
-        borderRadius: "8px",
-        border: "1px solid var(--border)",
-        background: n.parentId === null ? "var(--accent)" : "var(--card)",
-        color: "var(--foreground)",
+        width: 212,
+        fontSize: "12.5px",
+        lineHeight: 1.4,
+        fontWeight: isRoot ? 500 : 400,
+        padding: "8px 12px",
+        borderRadius: "10px",
+        border: isRoot ? "1px solid var(--foreground)" : "1px solid var(--border)",
+        background: isRoot ? "var(--foreground)" : "var(--card)",
+        color: isRoot ? "var(--background)" : "var(--foreground)",
+        boxShadow: isRoot
+          ? "0 6px 16px -6px rgba(0, 0, 0, 0.22)"
+          : "0 1px 2px rgba(0, 0, 0, 0.04)",
       },
     };
   });
@@ -160,24 +171,8 @@ export function MindMapPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
-        <div className="flex items-center gap-1.5">
-          <Network className="size-4 text-muted-foreground" />
-          <span className="text-[13px] font-medium">章节思维导图</span>
-        </div>
-        {activeMindMap && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={() => deleteMutation.mutate(activeMindMap.id)}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        )}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2 border-b border-border p-2.5">
+      {/* Compact Chapter Picker & Action Toolbar */}
+      <div className="flex shrink-0 items-center gap-2 border-b border-border/55 px-3 py-2">
         <Select value={chapterId} onValueChange={setChapterId}>
           <SelectTrigger className="h-8 flex-1 text-xs">
             <SelectValue placeholder="选择章节" />
@@ -204,10 +199,21 @@ export function MindMapPanel({
           )}
           生成
         </Button>
+        {activeMindMap && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="删除当前导图"
+            className="shrink-0 text-muted-foreground hover:text-destructive"
+            onClick={() => deleteMutation.mutate(activeMindMap.id)}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        )}
       </div>
 
       {generatingStage && (
-        <div className="flex shrink-0 items-center gap-2 bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border/45 bg-foreground/[0.025] px-3.5 py-2 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
           <span>{generatingStage}</span>
         </div>
@@ -224,31 +230,50 @@ export function MindMapPanel({
               setSelectedNode(raw ?? null);
             }}
           >
-            <Background />
+            <Background gap={24} size={1} color="var(--border)" />
             <Controls showInteractive={false} />
           </ReactFlow>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center p-6 text-center text-muted-foreground">
-            <Network className="mb-2 size-7 opacity-40" />
-            <p className="text-xs">选择一个章节并点击「生成」，提炼带原文出处的观点导图</p>
+          <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              选择任意章节并点击「生成」，提炼带原文出处的章节观点导图
+            </p>
           </div>
         )}
       </div>
 
       {selectedNode && selectedNode.sources.length > 0 && (
-        <div className="max-h-40 shrink-0 overflow-y-auto border-t border-border bg-card p-3 space-y-2">
-          <p className="text-xs font-semibold">{selectedNode.title}</p>
-          {selectedNode.sources.map((src, i) => (
+        <div className="editorial-scroll max-h-44 shrink-0 overflow-y-auto border-t border-border/65 bg-background px-4 py-3 space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-editorial-serif text-[13.5px] font-medium leading-snug text-foreground">
+              {selectedNode.title}
+            </p>
             <button
-              key={i}
               type="button"
-              onClick={() => onJumpToTarget(src.cfi || src.href)}
-              className="block w-full cursor-pointer rounded border border-border/70 bg-muted/40 p-2 text-left text-xs hover:bg-muted"
+              aria-label="关闭原文出处"
+              onClick={() => setSelectedNode(null)}
+              className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
             >
-              <p className="line-clamp-2 text-foreground">“{src.quote}”</p>
-              <p className="mt-1 text-[10.5px] text-muted-foreground">{src.chapter} · 点击跳转</p>
+              <X className="size-3.5" />
             </button>
-          ))}
+          </div>
+          <div className="space-y-2">
+            {selectedNode.sources.map((src, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => onJumpToTarget(src.cfi || src.href)}
+                className="block w-full cursor-pointer border-l-2 border-editorial-amber/70 py-0.5 pl-2.5 text-left text-xs transition-colors hover:bg-foreground/[0.025]"
+              >
+                <p className="line-clamp-2 font-editorial-serif leading-relaxed text-foreground">
+                  “{src.quote}”
+                </p>
+                <p className="mt-1 text-[10.5px] text-muted-foreground">
+                  {src.chapter} · 点击跳转
+                </p>
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
