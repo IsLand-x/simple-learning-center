@@ -15,6 +15,7 @@ import type {
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { resolveReaderStyle } from "@/lib/reader-themes";
+import { useUiStore } from "@/stores/ui-store";
 import {
   applyFoliateReaderLayout,
   applyFoliateReaderStyle,
@@ -206,6 +207,7 @@ export const EpubReaderSurface = forwardRef<
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isCoveredByOpeningBook = useUiStore((s) => s.openingBook?.bookId === book.id);
   const [mobileSelectionHandles, setMobileSelectionHandles] =
     useState<MobileSelectionHandlesState | null>(null);
   const mobileSelectionRef = useRef<MobileSelectionController | null>(null);
@@ -608,6 +610,12 @@ export const EpubReaderSurface = forwardRef<
         if (!mounted) return;
         hydratedRef.current = true;
         setLoading(false);
+        // Wait 2 paint frames so foliate-view text is fully painted at opacity 1 before the final book leaf turns away
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            if (mounted) useUiStore.getState().markOpeningBookReady(book.id);
+          });
+        });
 
         syncedAnnotationsRef.current.clear();
         for (const h of highlightsRef.current) {
@@ -624,6 +632,7 @@ export const EpubReaderSurface = forwardRef<
         if (abortController.signal.aborted || !mounted) return;
         setError(err instanceof Error ? err.message : "EPUB 加载失败");
         setLoading(false);
+        useUiStore.getState().markOpeningBookReady(book.id);
       }
     };
 
@@ -706,7 +715,7 @@ export const EpubReaderSurface = forwardRef<
     >
       <div
         ref={hostRef}
-        className={`size-full transition-opacity duration-320 ease-out ${loading ? "opacity-0" : "opacity-100"}`}
+        className={`size-full ${isCoveredByOpeningBook ? "" : "transition-opacity duration-240 ease-out"} ${loading ? "opacity-0" : "opacity-100"}`}
       />
 
       {mobileSelectionHandles && (

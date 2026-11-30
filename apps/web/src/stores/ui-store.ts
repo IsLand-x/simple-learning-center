@@ -12,6 +12,7 @@ export interface BookOpeningTransition {
   textColor: string;
   isDark: boolean;
   startedAt: number;
+  ready: boolean;
 }
 export type ReaderRightPanelTab =
   | "ai"
@@ -79,6 +80,7 @@ interface UiState {
   setMobileTocOpen: (open: boolean) => void;
   setCommandSearchOpen: (open: boolean) => void;
   setOpeningBook: (transition: BookOpeningTransition | null) => void;
+  markOpeningBookReady: (bookId: string) => void;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -137,4 +139,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   setMobileTocOpen: (open) => set({ mobileTocOpen: open }),
   setCommandSearchOpen: (open) => set({ commandSearchOpen: open }),
   setOpeningBook: (openingBook) => set({ openingBook }),
+  markOpeningBookReady: (bookId) =>
+    set((s) => {
+      if (!s.openingBook || s.openingBook.bookId !== bookId || s.openingBook.ready) return s;
+      return { openingBook: { ...s.openingBook, ready: true } };
+    }),
 }));

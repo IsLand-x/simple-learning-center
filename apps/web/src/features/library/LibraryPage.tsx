@@ -134,6 +134,7 @@ export function LibraryPage() {
       textColor: style.textColor,
       isDark: style.isDark,
       startedAt: Date.now(),
+      ready: false,
     });
     // Let the GPU compositor kick off the 3D cover flip before React mounts ReaderPage on mobile
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

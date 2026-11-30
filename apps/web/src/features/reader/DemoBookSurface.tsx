@@ -2,6 +2,7 @@ import type { BookItem, ReaderPreferences } from "@learning-center/shared";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { resolveReaderStyle } from "@/lib/reader-themes";
 import { READER_FONT_STACKS } from "@/lib/readerFonts";
+import { useUiStore } from "@/stores/ui-store";
 import type {
   ReaderLocationUpdate,
   ReaderSelectionEvent,
@@ -60,6 +61,19 @@ export const DemoBookSurface = forwardRef<
 
   const chapter = DEMO_CHAPTERS[chapterIndex]!;
   const style = resolveReaderStyle(preferences);
+
+  useEffect(() => {
+    let f2 = 0;
+    const f1 = window.requestAnimationFrame(() => {
+      f2 = window.requestAnimationFrame(() => {
+        useUiStore.getState().markOpeningBookReady(book.id);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(f1);
+      window.cancelAnimationFrame(f2);
+    };
+  }, [book.id]);
 
   const goToIndex = (nextIdx: number) => {
     const clamped = Math.max(0, Math.min(DEMO_CHAPTERS.length - 1, nextIdx));

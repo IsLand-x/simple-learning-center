@@ -378,6 +378,78 @@
   animation: editorial-fade 180ms ease-out both;
 }
 
+/* 3D GPU-composited book-opening inner page turn animations */
+@keyframes book-leaf-flip-quick {
+  0% {
+    transform: perspective(1500px) rotateY(0deg);
+  }
+  100% {
+    transform: perspective(1500px) rotateY(-156deg);
+  }
+}
+
+@keyframes book-leaf-flip-final {
+  0% {
+    transform: perspective(1650px) rotateY(0deg);
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(1650px) rotateY(-164deg);
+    opacity: 0;
+  }
+}
+
+@keyframes book-leaf-glaze {
+  0% {
+    opacity: 0;
+  }
+  38% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes book-spine-shadow-pass {
+  0% {
+    opacity: 0.55;
+  }
+  35% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-book-leaf-quick {
+  animation: book-leaf-flip-quick 520ms cubic-bezier(0.32, 0.08, 0.24, 1) forwards;
+}
+
+.animate-book-leaf-final {
+  animation: book-leaf-flip-final 1050ms cubic-bezier(0.22, 0.78, 0.22, 1) forwards;
+}
+
+.animate-book-leaf-glaze-quick {
+  animation: book-leaf-glaze 520ms ease-out forwards;
+}
+
+.animate-book-leaf-glaze-final {
+  animation: book-leaf-glaze 1050ms ease-out forwards;
+}
+
+.animate-book-spine-shadow-quick {
+  animation: book-spine-shadow-pass 520ms ease-out forwards;
+}
+
+.animate-book-spine-shadow-final {
+  animation: book-spine-shadow-pass 1050ms ease-out forwards;
+}
+
 /* Tactile minimalist progress scrubber */
 .reader-scrubber {
   -webkit-appearance: none;

@@ -220,6 +220,13 @@ export function ReaderPage() {
     setMobileChromeVisible(false);
   }, [bookId, isMobile]);
 
+  // Ensure book-opening overlay finishes promptly if book metadata fails to load
+  useEffect(() => {
+    if (bookQuery.isError || (!bookQuery.isLoading && !book)) {
+      useUiStore.getState().markOpeningBookReady(bookId);
+    }
+  }, [book, bookId, bookQuery.isError, bookQuery.isLoading]);
+
   // Intercept mobile edge swipe-back / system Back to dismiss open overlays before navigating to bookshelf
   useHistoryDismiss(mobileTocOpen, () => setMobileTocOpen(false));
   useHistoryDismiss(mobileDrawerOpen, () => {
