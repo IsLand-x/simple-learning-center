@@ -7,6 +7,7 @@ import type {
   ReaderSelectionEvent,
   ReaderSurfaceHandle,
 } from "./EpubReaderSurface";
+import { createTrackpadPageTurner, hasActiveSelection } from "./reader-gestures";
 
 const DEMO_CHAPTERS = [
   {
@@ -108,10 +109,47 @@ export const DemoBookSurface = forwardRef<
     return () => document.removeEventListener("mouseup", handleMouseUp);
   }, [chapter, chapterIndex, onSelectText]);
 
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const trackpad = createTrackpadPageTurner({
+      horizontalOnly: true,
+      onTurnPage: (dir) => goToIndex(chapterIndex + (dir === "next" ? 1 : -1)),
+    });
+    let touchStartX = 0;
+    let touchStartY = 0;
+    const handleTouchStart = (e: TouchEvent) => {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      touchStartX = t.screenX;
+      touchStartY = t.screenY;
+    };
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (hasActiveSelection(window.getSelection())) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.screenX - touchStartX;
+      const dy = t.screenY - touchStartY;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        goToIndex(chapterIndex + (dx < 0 ? 1 : -1));
+      }
+    };
+    el.addEventListener("wheel", trackpad.handleWheel, { passive: false });
+    el.addEventListener("touchstart", handleTouchStart, { passive: true });
+    el.addEventListener("touchend", handleTouchEnd, { passive: true });
+    return () => {
+      trackpad.dispose();
+      el.removeEventListener("wheel", trackpad.handleWheel);
+      el.removeEventListener("touchstart", handleTouchStart);
+      el.removeEventListener("touchend", handleTouchEnd);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterIndex]);
+
   return (
     <div
       ref={containerRef}
-      className="h-full overflow-y-auto px-6 py-10 md:px-14"
+      className="h-full overflow-y-auto overscroll-x-none px-6 py-10 md:px-14"
       style={{
         backgroundColor: style.paperColor,
         color: style.textColor,

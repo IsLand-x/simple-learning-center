@@ -26,6 +26,11 @@ import {
   rangeToViewportRect,
   type ReaderFoliateAnnotation,
 } from "./foliate-adapter";
+import {
+  createTrackpadPageTurner,
+  hasActiveSelection,
+  isBlockedReaderTarget,
+} from "./reader-gestures";
 
 export interface ReaderSelectionEvent {
   text: string;
@@ -169,6 +174,7 @@ export const EpubReaderSurface = forwardRef<
   },
   ref,
 ) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const navQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -252,12 +258,25 @@ export const EpubReaderSurface = forwardRef<
 
   useEffect(() => {
     const host = hostRef.current;
+    const surface = surfaceRef.current;
     if (!host) return;
     const abortController = new AbortController();
     let mounted = true;
     hydratedRef.current = false;
     setLoading(true);
     setError(null);
+
+    const docCleanups = new Map<Document, () => void>();
+    const trackpad = createTrackpadPageTurner({
+      onTurnPage: (direction) => {
+        void enqueueNav(async () => {
+          onSelectRef.current(null);
+          if (direction === "next") await viewRef.current?.next();
+          else await viewRef.current?.prev();
+        });
+      },
+    });
+    surface?.addEventListener("wheel", trackpad.handleWheel, { passive: false });
 
     const boot = async () => {
       try {
@@ -274,6 +293,7 @@ export const EpubReaderSurface = forwardRef<
         view.style.display = "block";
         view.style.width = "100%";
         view.style.height = "100%";
+        view.addEventListener("wheel", trackpad.handleWheel, { passive: false });
         host.appendChild(view);
         viewRef.current = view;
 
@@ -303,6 +323,17 @@ export const EpubReaderSurface = forwardRef<
 
         view.addEventListener("load", ((event: CustomEvent) => {
           const { doc, index } = event.detail as { doc: Document; index: number };
+          if (docCleanups.has(doc)) return;
+          for (const [prevDoc, cleanup] of docCleanups) {
+            if (prevDoc === doc) continue;
+            cleanup();
+            docCleanups.delete(prevDoc);
+          }
+
+          let suppressTapUntil = 0;
+          let touchStartX = 0;
+          let touchStartY = 0;
+
           const emitSelection = () => {
             const sel = doc.getSelection();
             if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
@@ -326,31 +357,45 @@ export const EpubReaderSurface = forwardRef<
             });
           };
 
-          doc.addEventListener("mouseup", () => window.setTimeout(emitSelection, 10));
-          doc.addEventListener("touchend", () => window.setTimeout(emitSelection, 120));
-          doc.addEventListener("selectionchange", () => {
+          const handleMouseUp = () => window.setTimeout(emitSelection, 10);
+          const handleTouchStart = (e: TouchEvent) => {
+            const touch = e.changedTouches[0];
+            if (!touch) return;
+            touchStartX = touch.screenX;
+            touchStartY = touch.screenY;
+          };
+          const handleTouchMove = (e: TouchEvent) => {
+            const touch = e.changedTouches[0];
+            if (!touch) return;
+            const dx = Math.abs(touch.screenX - touchStartX);
+            const dy = Math.abs(touch.screenY - touchStartY);
+            if (dx >= 10 || dy >= 10) {
+              suppressTapUntil = performance.now() + 450;
+            }
+          };
+          const handleTouchEnd = () => window.setTimeout(emitSelection, 120);
+          const handleSelectionChange = () => {
             const sel = doc.getSelection();
             if (!sel || sel.isCollapsed) {
               onSelectRef.current(null);
             }
-          });
+          };
 
-          // Tap-zone detection for native mobile immersive reading (ignores selections & links)
-          doc.addEventListener("click", (e: MouseEvent) => {
+          // Tap-zone detection for native mobile immersive reading (ignores swipes, selections & links)
+          const handleClick = (e: MouseEvent) => {
             if (!compactRef.current) return;
-            const target = e.target as HTMLElement | null;
-            if (target?.closest("a, button, input, textarea, [role='button']")) return;
-            const sel = doc.getSelection();
-            if (sel && !sel.isCollapsed) return;
+            if (performance.now() < suppressTapUntil) return;
+            if (isBlockedReaderTarget(e.target)) return;
+            if (hasActiveSelection(doc.getSelection())) return;
             const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect();
             const viewportX = (frameRect?.left ?? 0) + e.clientX;
             const ratio = viewportX / Math.max(1, window.innerWidth);
             if (ratio < 0.22) onTapZoneRef.current?.("left");
             else if (ratio > 0.78) onTapZoneRef.current?.("right");
             else onTapZoneRef.current?.("center");
-          });
+          };
 
-          doc.addEventListener("keydown", (e: KeyboardEvent) => {
+          const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
               e.preventDefault();
               void enqueueNav(async () => {
@@ -362,6 +407,26 @@ export const EpubReaderSurface = forwardRef<
                 await view.next();
               });
             }
+          };
+
+          doc.addEventListener("mouseup", handleMouseUp);
+          doc.addEventListener("touchstart", handleTouchStart, { passive: true });
+          doc.addEventListener("touchmove", handleTouchMove, { passive: true });
+          doc.addEventListener("touchend", handleTouchEnd);
+          doc.addEventListener("selectionchange", handleSelectionChange);
+          doc.addEventListener("click", handleClick);
+          doc.addEventListener("keydown", handleKeyDown);
+          doc.addEventListener("wheel", trackpad.handleWheel, { passive: false });
+
+          docCleanups.set(doc, () => {
+            doc.removeEventListener("mouseup", handleMouseUp);
+            doc.removeEventListener("touchstart", handleTouchStart);
+            doc.removeEventListener("touchmove", handleTouchMove);
+            doc.removeEventListener("touchend", handleTouchEnd);
+            doc.removeEventListener("selectionchange", handleSelectionChange);
+            doc.removeEventListener("click", handleClick);
+            doc.removeEventListener("keydown", handleKeyDown);
+            doc.removeEventListener("wheel", trackpad.handleWheel);
           });
         }) as EventListener);
 
@@ -425,10 +490,15 @@ export const EpubReaderSurface = forwardRef<
     return () => {
       mounted = false;
       abortController.abort();
+      trackpad.dispose();
+      surface?.removeEventListener("wheel", trackpad.handleWheel);
+      for (const cleanup of docCleanups.values()) cleanup();
+      docCleanups.clear();
       const view = viewRef.current;
       viewRef.current = null;
       syncedAnnotationsRef.current.clear();
       try {
+        view?.removeEventListener("wheel", trackpad.handleWheel);
         view?.close();
       } catch {
         // ignore
@@ -484,7 +554,8 @@ export const EpubReaderSurface = forwardRef<
 
   return (
     <div
-      className="relative size-full overflow-hidden select-text"
+      ref={surfaceRef}
+      className="relative size-full overflow-hidden overscroll-x-none select-text"
       style={{
         backgroundColor: resolvedStyle.paperColor,
         color: resolvedStyle.textColor,

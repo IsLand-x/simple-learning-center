@@ -417,7 +417,7 @@ function addFoliateAdjacentSectionPreview(code: string) {
     '    #onTouchMove(e) {',
     '        const state = this.#touchState',
     '        if (!state || state.pinched) return',
-    '        state.pinched = globalThis.visualViewport.scale > 1',
+    '        state.pinched = (globalThis.visualViewport?.scale ?? 1) > 1.05',
     '        if (this.scrolled || state.pinched || this.#touchPagingBlocked) return',
     '        if (e.touches.length > 1) {',
     '            if (this.#touchScrolled) e.preventDefault()',
@@ -436,7 +436,7 @@ function addFoliateAdjacentSectionPreview(code: string) {
     '            const elapsed = e.timeStamp - this.#touchStartTime',
     '            const totalX = Math.abs(x - this.#touchStartX)',
     '            const totalY = Math.abs(y - this.#touchStartY)',
-    '            if (elapsed > 280) {',
+    '            if (elapsed > 400) {',
     '                this.cancelTouchPaging()',
     '                return',
     '            }',
@@ -478,10 +478,11 @@ function addFoliateAdjacentSectionPreview(code: string) {
     "        // at this point I'm basically throwing `requestAnimationFrame` at",
     "        // anything that doesn't work",
     '        requestAnimationFrame(() => {',
+    '            const scale = globalThis.visualViewport?.scale ?? 1',
     '            if (!this.#touchPagingBlocked',
     "                && this.#touchPagingIntent === 'page-turn'",
     '                && this.#touchState === state',
-    '                && globalThis.visualViewport.scale === 1) {',
+    '                && Math.abs(scale - 1) < 0.05) {',
     '                const stepX = Math.sign(state.vx) || Math.sign(this.#touchStartX - (state.x ?? this.#touchStartX))',
     '                const stepY = Math.sign(state.vy) || Math.sign(this.#touchStartY - (state.y ?? this.#touchStartY))',
     '                this.snap(stepX, stepY)',
@@ -696,9 +697,9 @@ function addFoliateAdjacentSectionPreview(code: string) {
 
 export function foliateSrcdocCompatibility(): Plugin {
   const paginatorImport = "import('./paginator.js')";
-  const versionedPaginatorImport = "import('./paginator.js?learning-center-srcdoc-v1')";
+  const versionedPaginatorImport = "import('./paginator.js?learning-center-srcdoc-v2')";
   const fixedLayoutImport = "import('./fixed-layout.js')";
-  const versionedFixedLayoutImport = "import('./fixed-layout.js?learning-center-srcdoc-v1')";
+  const versionedFixedLayoutImport = "import('./fixed-layout.js?learning-center-srcdoc-v2')";
   const loadGuard = "if (typeof src !== 'string') throw new Error(`${src} is not string`)";
   const iframeNavigation = 'this.#iframe.src = src';
   const fixedLayoutGuard = 'if (!src) return { blank: true, element, iframe }';

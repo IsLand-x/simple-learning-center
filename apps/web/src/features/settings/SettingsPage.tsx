@@ -1,19 +1,24 @@
 import type { AiProviderConfigView } from "@learning-center/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   Check,
   Copy,
   Globe,
   HardDrive,
   KeyRound,
   Loader2,
+  LogOut,
+  Moon,
   Plus,
   RefreshCw,
   Shield,
   Sparkles,
+  Sun,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -33,6 +38,7 @@ import {
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
+import { useUiStore } from "@/stores/ui-store";
 
 type SettingsSection = "ai" | "search" | "storage" | "mcp" | "account";
 
@@ -46,8 +52,20 @@ const NAV_ITEMS: Array<{ id: SettingsSection; label: string; icon: typeof Sparkl
 
 export function SettingsPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: session } = authClient.useSession();
+  const resolvedTheme = useUiStore((s) => s.resolvedTheme);
+  const cycleTheme = useUiStore((s) => s.cycleTheme);
   const [section, setSection] = useState<SettingsSection>("ai");
+
+  const handleSignOut = async () => {
+    try {
+      await authClient.signOut();
+      navigate("/login", { replace: true });
+    } catch {
+      toast.error("退出登录失败");
+    }
+  };
 
   const providersQuery = useAiProvidersQuery();
   const prefsQuery = usePreferencesQuery();
@@ -247,7 +265,44 @@ export function SettingsPage() {
 
   return (
     <div className="editorial-scroll h-full overflow-y-auto bg-background">
-      <div className="mx-auto max-w-[940px] px-4 pt-5 pb-24 md:px-8 md:py-9">
+      <div className="mx-auto max-w-[940px] px-4 pt-4 pb-12 md:px-8 md:py-8">
+        {/* Top Utility Navigation */}
+        <div className="mb-5 flex items-center justify-between gap-3 md:mb-7">
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 -ml-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>返回书架</span>
+          </button>
+
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={cycleTheme}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              {resolvedTheme === "dark" ? (
+                <Sun className="size-3.5" />
+              ) : (
+                <Moon className="size-3.5" />
+              )}
+              <span>{resolvedTheme === "dark" ? "浅色" : "深色"}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => void handleSignOut()}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <LogOut className="size-3.5" />
+              <span>退出登录</span>
+            </Button>
+          </div>
+        </div>
+
         {/* Editorial Header */}
         <header className="mb-6 md:mb-8">
           <h1 className="font-editorial-serif text-2xl font-medium tracking-tight text-foreground">

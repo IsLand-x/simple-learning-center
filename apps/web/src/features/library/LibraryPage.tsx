@@ -2,11 +2,14 @@ import type { BookItem, BookList } from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  BookOpen,
   Bookmark,
   Check,
   Copy,
   FolderPlus,
   Loader2,
+  LogOut,
+  Moon,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -14,9 +17,12 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Settings,
   Share2,
+  Sun,
   Trash2,
   Upload,
+  User,
   X,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -30,12 +36,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   queryKeys,
   useBookListsQuery,
@@ -43,7 +51,9 @@ import {
   useTrashBooksQuery,
 } from "@/hooks/useQueries";
 import { api } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
+import { useUiStore } from "@/stores/ui-store";
 
 type ShelfTab = "reading" | "archived" | "lists" | "trash";
 
@@ -51,6 +61,18 @@ export function LibraryPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { data: session } = authClient.useSession();
+  const resolvedTheme = useUiStore((s) => s.resolvedTheme);
+  const cycleTheme = useUiStore((s) => s.cycleTheme);
+
+  const handleSignOut = async () => {
+    try {
+      await authClient.signOut();
+      navigate("/login", { replace: true });
+    } catch {
+      toast.error("退出登录失败");
+    }
+  };
 
   const [tab, setTab] = useState<ShelfTab>("reading");
   const [search, setSearch] = useState("");
@@ -271,7 +293,7 @@ export function LibraryPage() {
         </div>
       )}
 
-      <div className="mx-auto max-w-[1200px] px-4 pt-4 pb-10 md:px-10 md:pt-8 md:pb-14">
+      <div className="mx-auto max-w-[1280px] px-4 pt-4 pb-12 md:px-10 md:pt-8 md:pb-16">
         {/* Top Masthead */}
         <header className="flex h-11 items-center justify-between gap-3">
           {mobileSearchOpen ? (
@@ -300,17 +322,14 @@ export function LibraryPage() {
           ) : (
             <>
               <div className="flex items-baseline gap-2.5">
-                <h1 className="font-editorial-serif text-[22px] font-semibold tracking-tight text-foreground md:text-[26px]">
-                  书架
+                <h1 className="font-editorial-serif text-[21px] font-semibold tracking-tight text-foreground md:text-[26px]">
+                  个人书房
                 </h1>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {readingCount} 本在读
-                </span>
               </div>
 
               {/* Desktop actions */}
-              <div className="hidden items-center gap-2 md:flex">
-                <div className="relative w-52">
+              <div className="hidden items-center gap-1.5 md:flex">
+                <div className="relative w-56">
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/75" />
                   <Input
                     value={search}
@@ -331,18 +350,9 @@ export function LibraryPage() {
                 </div>
 
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={createDemoMutation.isPending}
-                  onClick={() => createDemoMutation.mutate()}
-                >
-                  示范书
-                </Button>
-
-                <Button
                   variant="accent"
                   size="sm"
-                  className="rounded-full px-3.5"
+                  className="ml-1 rounded-full px-3.5"
                   disabled={uploading}
                   onClick={() => fileInputRef.current?.click()}
                 >
@@ -353,22 +363,107 @@ export function LibraryPage() {
                   )}
                   {uploading ? "导入中…" : "导入 EPUB"}
                 </Button>
+
+                <span className="mx-1.5 h-4 w-px bg-border/75" aria-hidden="true" />
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={cycleTheme}
+                      aria-label={resolvedTheme === "dark" ? "切换浅色模式" : "切换深色模式"}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      {resolvedTheme === "dark" ? (
+                        <Sun className="size-[17px] stroke-[1.7]" />
+                      ) : (
+                        <Moon className="size-[17px] stroke-[1.7]" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {resolvedTheme === "dark" ? "切换浅色模式" : "切换深色模式"}
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => navigate("/settings")}
+                      aria-label="设置"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <Settings className="size-[17px] stroke-[1.7]" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>设置</TooltipContent>
+                </Tooltip>
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="账号与更多"
+                      className="ml-0.5 flex size-8 cursor-pointer items-center justify-center rounded-full border border-border/75 bg-foreground/[0.03] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                    >
+                      <User className="size-4 stroke-[1.7]" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    {session?.user?.email && (
+                      <>
+                        <DropdownMenuLabel className="font-normal">
+                          <p className="truncate text-xs font-medium text-foreground">
+                            {session.user.name || "个人书房"}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {session.user.email}
+                          </p>
+                        </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    <DropdownMenuItem
+                      disabled={createDemoMutation.isPending}
+                      onClick={() => createDemoMutation.mutate()}
+                    >
+                      <BookOpen className="size-3.5" />
+                      打开阅读示范书
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate("/settings")}>
+                      <Settings className="size-3.5" />
+                      偏好与模型设置
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => void handleSignOut()}
+                    >
+                      <LogOut className="size-3.5" />
+                      退出登录
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
 
               {/* Mobile compact actions */}
-              <div className="flex items-center gap-1 md:hidden">
+              <div className="flex items-center gap-0.5 md:hidden">
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-sm"
                   aria-label="搜索书籍"
                   onClick={() => setMobileSearchOpen(true)}
+                  className="text-muted-foreground hover:text-foreground"
                 >
                   <Search className="size-[18px]" />
                 </Button>
                 <Button
                   variant="accent"
                   size="sm"
-                  className="h-8 rounded-full px-3 text-xs"
+                  className="mx-1 h-8 rounded-full px-3 text-xs"
                   disabled={uploading}
                   onClick={() => fileInputRef.current?.click()}
                 >
@@ -379,6 +474,65 @@ export function LibraryPage() {
                   )}
                   导入
                 </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="设置"
+                  onClick={() => navigate("/settings")}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <Settings className="size-[18px]" />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="账号与外观"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <User className="size-[18px]" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    {session?.user?.email && (
+                      <>
+                        <DropdownMenuLabel className="font-normal">
+                          <p className="truncate text-xs font-medium text-foreground">
+                            {session.user.name || "个人书房"}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {session.user.email}
+                          </p>
+                        </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    <DropdownMenuItem onClick={cycleTheme}>
+                      {resolvedTheme === "dark" ? (
+                        <Sun className="size-3.5" />
+                      ) : (
+                        <Moon className="size-3.5" />
+                      )}
+                      {resolvedTheme === "dark" ? "切换浅色模式" : "切换深色模式"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={createDemoMutation.isPending}
+                      onClick={() => createDemoMutation.mutate()}
+                    >
+                      <BookOpen className="size-3.5" />
+                      打开阅读示范书
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => void handleSignOut()}
+                    >
+                      <LogOut className="size-3.5" />
+                      退出登录
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </>
           )}
@@ -389,7 +543,7 @@ export function LibraryPage() {
           <div className="no-scrollbar flex items-center gap-6 overflow-x-auto">
             {(
               [
-                { id: "reading", label: "在读" },
+                { id: "reading", label: "在读", count: readingCount },
                 { id: "archived", label: "已归档" },
                 { id: "lists", label: "书单", count: bookLists.length },
                 { id: "trash", label: "回收站" },
