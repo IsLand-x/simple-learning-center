@@ -179,7 +179,9 @@ export function AiChatPanel({
 }) {
   const qc = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const followLatestRef = useRef(true);
+  const initializedBookRef = useRef<string | null>(null);
 
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -198,7 +200,7 @@ export function AiChatPanel({
   const providers = providersQuery.data ?? [];
   const aiPrefs = prefsQuery.data?.aiPreferences;
   const sessions = conversationsQuery.data?.sessions ?? [];
-  const messages = messagesQuery.data?.messages ?? [];
+  const messages = conversationId ? (messagesQuery.data?.messages ?? []) : [];
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === conversationId) ?? null,
@@ -223,12 +225,22 @@ export function AiChatPanel({
 
   const reasoningEffort: AiReasoningEffort = aiPrefs?.reasoningEffort ?? "auto";
 
-  // Select latest conversation on initial load if none selected
+  // Reset session selection when switching to a different book
   useEffect(() => {
+    initializedBookRef.current = null;
+    setConversationId(null);
+    setActiveJob(null);
+  }, [book.id]);
+
+  // Select latest conversation ONCE per book on initial load (never override explicit "新对话")
+  useEffect(() => {
+    if (initializedBookRef.current === book.id) return;
+    if (!conversationsQuery.isSuccess) return;
+    initializedBookRef.current = book.id;
     if (!conversationId && sessions[0] && !pendingQuote) {
       setConversationId(sessions[0].id);
     }
-  }, [sessions, conversationId, pendingQuote]);
+  }, [book.id, conversationsQuery.isSuccess, sessions, conversationId, pendingQuote]);
 
   // Resume any in-flight AI job for this book/conversation
   useEffect(() => {
@@ -407,8 +419,10 @@ export function AiChatPanel({
         <button
           type="button"
           onClick={() => {
+            initializedBookRef.current = book.id;
             setConversationId(null);
             setActiveJob(null);
+            window.requestAnimationFrame(() => textareaRef.current?.focus());
           }}
           className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
         >
@@ -623,6 +637,7 @@ export function AiChatPanel({
           )}
 
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
