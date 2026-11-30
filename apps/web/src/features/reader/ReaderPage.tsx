@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useHistoryDismiss } from "@/hooks/useHistoryDismiss";
+import { usePresence, useValuePresence } from "@/hooks/usePresence";
 import {
   queryKeys,
   useAiProvidersQuery,
@@ -518,6 +519,30 @@ export function ReaderPage() {
   const currentTab: ReaderRightPanelTab = activeRightPanel ?? "ai";
   const activeGroup = groupForTab(currentTab);
 
+  // Smooth enter & exit transitions for all overlays, drawers, and floating sheets
+  const mobileTocPresence = usePresence(mobileTocOpen, 240);
+  const mobileDrawerPresence = usePresence(mobileDrawerOpen, 240);
+  const jumpBackPresence = useValuePresence(
+    jumpBack && !selection && !commentDraft ? jumpBack : null,
+    180,
+  );
+  const selectionPresence = useValuePresence(
+    selection && !commentDraft ? selection : null,
+    180,
+  );
+  const clickedHighlightPresence = useValuePresence(
+    clickedHighlight && !commentDraft ? clickedHighlight : null,
+    180,
+  );
+  const commentDraftPresence = useValuePresence(commentDraft, 200);
+
+  // Reset drag offset once bottom sheet finishes closing
+  useEffect(() => {
+    if (!mobileDrawerPresence.mounted) {
+      setSheetDragY(0);
+    }
+  }, [mobileDrawerPresence.mounted]);
+
   // Studio Drawer Body (shared cleanly between desktop docked panel and mobile Bottom Sheet)
   const studioDrawerContent = useMemo(() => {
     if (!book) return null;
@@ -961,12 +986,21 @@ export function ReaderPage() {
       </div>
 
       {/* Jump-Back Floating Return Pill (after non-sequential TOC/search/highlight/scrubber jump) */}
-      {jumpBack && !selection && !commentDraft && (
-        <div className="animate-editorial-pop absolute bottom-[calc(44px+env(safe-area-inset-bottom,0px))] left-4 z-20 flex items-center gap-1 rounded-full bg-popover/95 py-1 pl-3 pr-1.5 text-xs text-popover-foreground shadow-[0_8px_24px_-4px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] backdrop-blur-md dark:ring-white/[0.12]">
+      {jumpBackPresence.mounted && jumpBackPresence.value && (
+        <div
+          className={cn(
+            "absolute bottom-[calc(44px+env(safe-area-inset-bottom,0px))] left-4 z-20 flex items-center gap-1 rounded-full bg-popover/95 py-1 pl-3 pr-1.5 text-xs text-popover-foreground shadow-[0_8px_24px_-4px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] backdrop-blur-md transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] dark:ring-white/[0.12]",
+            jumpBackPresence.visible
+              ? "translate-y-0 scale-100 opacity-100"
+              : "pointer-events-none translate-y-2 scale-95 opacity-0",
+          )}
+        >
           <button
             type="button"
             onClick={() => {
-              const target = jumpBack.cfi ?? { fraction: jumpBack.progress / 100 };
+              const target = jumpBackPresence.value?.cfi ?? {
+                fraction: (jumpBackPresence.value?.progress ?? 0) / 100,
+              };
               setJumpBack(null);
               void surfaceRef.current?.goTo(target);
             }}
@@ -974,7 +1008,7 @@ export function ReaderPage() {
           >
             <Undo2 className="size-3.5 text-editorial-amber" />
             <span>返回刚才位置</span>
-            <span className="tabular-nums opacity-65">{jumpBack.progress}%</span>
+            <span className="tabular-nums opacity-65">{jumpBackPresence.value.progress}%</span>
           </button>
           <button
             type="button"
@@ -1128,19 +1162,21 @@ export function ReaderPage() {
   );
 
   // Selection toolbar coordinates (smart above/below flip on desktop; docked island on mobile!)
-  const desktopSelectionTop = selection
-    ? selection.rect.top < 100
-      ? selection.rect.top + selection.rect.height + 10
-      : selection.rect.top - 48
+  const activeSelection = selectionPresence.value;
+  const desktopSelectionTop = activeSelection
+    ? activeSelection.rect.top < 100
+      ? activeSelection.rect.top + activeSelection.rect.height + 10
+      : activeSelection.rect.top - 48
     : 0;
 
   // Fixed parentheses precedence bug for commentDraft positioning
+  const activeCommentDraft = commentDraftPresence.value;
   const commentLeft = Math.min(
     window.innerWidth - 336,
     Math.max(
       12,
-      commentDraft?.targetSelection?.rect.left ??
-        (commentDraft?.targetHighlight ? clickedHighlight?.rect.left : undefined) ??
+      activeCommentDraft?.targetSelection?.rect.left ??
+        (activeCommentDraft?.targetHighlight ? clickedHighlight?.rect.left : undefined) ??
         24,
     ),
   );
@@ -1148,7 +1184,7 @@ export function ReaderPage() {
     window.innerHeight - 210,
     Math.max(
       60,
-      (commentDraft?.targetSelection?.rect.top ?? clickedHighlight?.rect.top ?? 120) + 28,
+      (activeCommentDraft?.targetSelection?.rect.top ?? clickedHighlight?.rect.top ?? 120) + 28,
     ),
   );
 
@@ -1220,14 +1256,20 @@ export function ReaderPage() {
         <>
           <div className="min-w-0 flex-1">{readerCanvas}</div>
 
-          {/* Mobile Animated TOC Drawer */}
-          {mobileTocOpen && (
+          {/* Mobile Animated TOC Drawer (smooth slide-in & slide-out) */}
+          {mobileTocPresence.mounted && (
             <div
-              className="animate-editorial-fade fixed inset-0 z-40 flex bg-black/40 backdrop-blur-[1px]"
+              className={cn(
+                "fixed inset-0 z-40 flex bg-black/40 backdrop-blur-[1px] transition-opacity duration-240 ease-out",
+                mobileTocPresence.visible ? "opacity-100" : "pointer-events-none opacity-0",
+              )}
               onClick={() => setMobileTocOpen(false)}
             >
               <aside
-                className="animate-editorial-drawer-left flex h-full w-[min(84vw,330px)] flex-col bg-background pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] shadow-2xl"
+                className={cn(
+                  "flex h-full w-[min(84vw,330px)] flex-col bg-background pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] shadow-2xl transition-transform duration-240 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  mobileTocPresence.visible ? "translate-x-0" : "-translate-x-full",
+                )}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center gap-3 border-b border-border/60 p-4">
@@ -1282,37 +1324,37 @@ export function ReaderPage() {
             onOpenChange={setMobileSettingsOpen}
           />
 
-          {/* Mobile Studio Bottom Sheet with real Drag-to-Dismiss */}
-          {mobileDrawerOpen && (
+          {/* Mobile Studio Bottom Sheet with smooth slide-in/out & real Drag-to-Dismiss */}
+          {mobileDrawerPresence.mounted && (
             <div
-              className="animate-editorial-fade fixed inset-0 z-40 flex flex-col justify-end bg-black/40 backdrop-blur-[1px]"
-              onClick={() => {
-                setSheetDragY(0);
-                setMobileDrawerOpen(false);
-              }}
+              className={cn(
+                "fixed inset-0 z-40 flex flex-col justify-end bg-black/40 backdrop-blur-[1px] transition-opacity duration-240 ease-out",
+                mobileDrawerPresence.visible ? "opacity-100" : "pointer-events-none opacity-0",
+              )}
+              onClick={() => setMobileDrawerOpen(false)}
             >
               <div
                 style={{
-                  transform: sheetDragY > 0 ? `translateY(${sheetDragY}px)` : undefined,
+                  transform: !mobileDrawerPresence.visible
+                    ? "translateY(100%)"
+                    : sheetDragY > 0
+                      ? `translateY(${sheetDragY}px)`
+                      : "translateY(0)",
                   transition:
                     sheetDragStartRef.current != null
                       ? "none"
-                      : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                      : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
                 }}
-                className="animate-editorial-sheet flex h-[min(88dvh,calc(100dvh-env(safe-area-inset-top,0px)-12px))] flex-col overflow-hidden rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom,0px)] shadow-2xl"
+                className="flex h-[min(88dvh,calc(100dvh-env(safe-area-inset-top,0px)-12px))] flex-col overflow-hidden rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom,0px)] shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div
                   role="button"
                   tabIndex={0}
                   aria-label="下拉或点击收起面板"
-                  onClick={() => {
-                    setSheetDragY(0);
-                    setMobileDrawerOpen(false);
-                  }}
+                  onClick={() => setMobileDrawerOpen(false)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
-                      setSheetDragY(0);
                       setMobileDrawerOpen(false);
                     }
                   }}
@@ -1328,7 +1370,6 @@ export function ReaderPage() {
                     const dragged = sheetDragY;
                     sheetDragStartRef.current = null;
                     if (dragged > 92) {
-                      setSheetDragY(0);
                       setMobileDrawerOpen(false);
                     } else {
                       setSheetDragY(0);
@@ -1346,19 +1387,22 @@ export function ReaderPage() {
       )}
 
       {/* Selection Action Toolbar: Desktop floating capsule / Mobile bottom action island */}
-      {selection && !commentDraft && (
+      {selectionPresence.mounted && activeSelection && (
         <div
           className={cn(
-            "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
-            isMobile
-              ? "animate-editorial-sheet inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5"
-              : "animate-editorial-pop",
+            "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] dark:ring-white/[0.12]",
+            isMobile && "inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom,0px))] justify-around py-1.5",
+            selectionPresence.visible
+              ? "translate-y-0 scale-100 opacity-100"
+              : isMobile
+                ? "pointer-events-none translate-y-6 opacity-0"
+                : "pointer-events-none translate-y-1.5 scale-95 opacity-0",
           )}
           style={
             isMobile
               ? undefined
               : {
-                  left: Math.min(window.innerWidth - 300, Math.max(12, selection.rect.left)),
+                  left: Math.min(window.innerWidth - 300, Math.max(12, activeSelection.rect.left)),
                   top: desktopSelectionTop,
                 }
           }
@@ -1371,10 +1415,10 @@ export function ReaderPage() {
               createHighlightMutation.mutate(
                 {
                   kind: "highlight",
-                  text: selection.text,
-                  cfi: selection.cfi,
-                  chapter: selection.chapter,
-                  page: selection.page ?? null,
+                  text: activeSelection.text,
+                  cfi: activeSelection.cfi,
+                  chapter: activeSelection.chapter,
+                  page: activeSelection.page ?? null,
                 },
                 {
                   onSuccess: () => {
@@ -1394,7 +1438,7 @@ export function ReaderPage() {
             size={isMobile ? "sm" : "xs"}
             className="rounded-full"
             onClick={() =>
-              setCommentDraft({ mode: "create", targetSelection: selection, text: "" })
+              setCommentDraft({ mode: "create", targetSelection: activeSelection, text: "" })
             }
           >
             <MessageSquare className="size-3.5" />
@@ -1405,7 +1449,7 @@ export function ReaderPage() {
             size={isMobile ? "sm" : "xs"}
             className="rounded-full"
             onClick={() => {
-              setPendingQuote({ text: selection.text, chapter: selection.chapter });
+              setPendingQuote({ text: activeSelection.text, chapter: activeSelection.chapter });
               setActiveRightPanel("ai");
               if (isMobile) setMobileDrawerOpen(true);
               setSelection(null);
@@ -1419,7 +1463,7 @@ export function ReaderPage() {
             variant="ghost"
             size={isMobile ? "sm" : "xs"}
             className="rounded-full"
-            onClick={() => void handleLookupTerm(selection)}
+            onClick={() => void handleLookupTerm(activeSelection)}
           >
             <BookMarked className="size-3.5" />
             查词
@@ -1431,7 +1475,7 @@ export function ReaderPage() {
             title="复制"
             aria-label="复制"
             onClick={() => {
-              void navigator.clipboard.writeText(selection.text);
+              void navigator.clipboard.writeText(activeSelection.text);
               setSelection(null);
               surfaceRef.current?.clearSelection();
               toast.success("已复制");
@@ -1443,8 +1487,9 @@ export function ReaderPage() {
       )}
 
       {/* Existing Highlight / Comment / Term Inline Preview Popover */}
-      {clickedHighlight && !commentDraft && (() => {
-        const hl = clickedHighlight.highlight;
+      {clickedHighlightPresence.mounted && clickedHighlightPresence.value && (() => {
+        const activeHlEvt = clickedHighlightPresence.value;
+        const hl = activeHlEvt.highlight;
         const isTerm = hl.kind === "term";
         const hasBody = Boolean((isTerm && hl.definition?.trim()) || hl.comment?.trim());
 
@@ -1452,19 +1497,24 @@ export function ReaderPage() {
           return (
             <div
               className={cn(
-                "fixed z-30 flex flex-col gap-2.5 bg-popover/98 p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] backdrop-blur-md dark:ring-white/[0.12]",
+                "fixed z-30 flex flex-col gap-2.5 bg-popover/98 p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] dark:ring-white/[0.12]",
                 isMobile
-                  ? "animate-editorial-sheet inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom))]"
-                  : "animate-editorial-pop w-[328px] rounded-xl",
+                  ? "inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom,0px))]"
+                  : "w-[328px] rounded-xl",
+                clickedHighlightPresence.visible
+                  ? "translate-y-0 scale-100 opacity-100"
+                  : isMobile
+                    ? "pointer-events-none translate-y-full opacity-0"
+                    : "pointer-events-none translate-y-2 scale-95 opacity-0",
               )}
               style={
                 isMobile
                   ? undefined
                   : {
-                      left: Math.min(window.innerWidth - 344, Math.max(12, clickedHighlight.rect.left)),
+                      left: Math.min(window.innerWidth - 344, Math.max(12, activeHlEvt.rect.left)),
                       top: Math.min(
                         window.innerHeight - 240,
-                        Math.max(54, clickedHighlight.rect.top + clickedHighlight.rect.height + 10),
+                        Math.max(54, activeHlEvt.rect.top + activeHlEvt.rect.height + 10),
                       ),
                     }
               }
@@ -1550,17 +1600,20 @@ export function ReaderPage() {
         return (
           <div
             className={cn(
-              "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
-              isMobile
-                ? "animate-editorial-sheet inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5"
-                : "animate-editorial-pop",
+              "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] dark:ring-white/[0.12]",
+              isMobile && "inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom,0px))] justify-around py-1.5",
+              clickedHighlightPresence.visible
+                ? "translate-y-0 scale-100 opacity-100"
+                : isMobile
+                  ? "pointer-events-none translate-y-6 opacity-0"
+                  : "pointer-events-none translate-y-1.5 scale-95 opacity-0",
             )}
             style={
               isMobile
                 ? undefined
                 : {
-                    left: Math.min(window.innerWidth - 300, Math.max(12, clickedHighlight.rect.left)),
-                    top: Math.max(54, clickedHighlight.rect.top - 48),
+                    left: Math.min(window.innerWidth - 300, Math.max(12, activeHlEvt.rect.left)),
+                    top: Math.max(54, activeHlEvt.rect.top - 48),
                   }
             }
           >
@@ -1619,23 +1672,28 @@ export function ReaderPage() {
       })()}
 
       {/* Inline Floating Comment Composer (Mobile bottom-docked, Desktop anchored cleanly) */}
-      {commentDraft && (
+      {commentDraftPresence.mounted && activeCommentDraft && (
         <div
           className={cn(
-            "fixed z-35 bg-popover p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] dark:ring-white/[0.12]",
+            "fixed z-35 bg-popover p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] dark:ring-white/[0.12]",
             isMobile
-              ? "animate-editorial-sheet inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom))]"
-              : "animate-editorial-pop w-[320px] rounded-xl",
+              ? "inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom,0px))]"
+              : "w-[320px] rounded-xl",
+            commentDraftPresence.visible
+              ? "translate-y-0 scale-100 opacity-100"
+              : isMobile
+                ? "pointer-events-none translate-y-full opacity-0"
+                : "pointer-events-none translate-y-2 scale-95 opacity-0",
           )}
           style={isMobile ? undefined : { left: commentLeft, top: commentTop }}
         >
           <p className="mb-2 line-clamp-2 border-l-2 border-editorial-amber pl-2.5 font-editorial-serif text-xs text-muted-foreground">
-            {commentDraft.targetSelection?.text ?? commentDraft.targetHighlight?.text}
+            {activeCommentDraft.targetSelection?.text ?? activeCommentDraft.targetHighlight?.text}
           </p>
           <Textarea
             autoFocus
-            value={commentDraft.text}
-            onChange={(e) => setCommentDraft({ ...commentDraft, text: e.target.value })}
+            value={activeCommentDraft.text}
+            onChange={(e) => setCommentDraft({ ...activeCommentDraft, text: e.target.value })}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
@@ -1658,7 +1716,7 @@ export function ReaderPage() {
               <Button
                 variant="accent"
                 size="xs"
-                disabled={!commentDraft.text.trim()}
+                disabled={!activeCommentDraft.text.trim()}
                 onClick={handleSaveComment}
               >
                 保存

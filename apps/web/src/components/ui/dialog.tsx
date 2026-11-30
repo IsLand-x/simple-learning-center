@@ -23,7 +23,7 @@ export function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       className={cn(
-        "fixed inset-0 z-50 bg-black/38 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+        "fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:duration-200 data-[state=closed]:duration-200",
         className,
       )}
       {...props}
@@ -42,12 +42,15 @@ export function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          "fixed z-50 grid w-full gap-4 bg-popover text-popover-foreground ring-1 ring-black/[0.07] dark:ring-white/[0.1] shadow-[0_16px_48px_-8px_rgba(15,15,15,0.22)] dark:shadow-[0_20px_52px_-8px_rgba(0,0,0,0.68)] duration-200",
+          "fixed z-50 grid w-full gap-4 bg-popover text-popover-foreground ring-1 ring-black/[0.07] dark:ring-white/[0.1] shadow-[0_16px_48px_-8px_rgba(15,15,15,0.22)] dark:shadow-[0_20px_52px_-8px_rgba(0,0,0,0.68)]",
           // Mobile: native bottom sheet respecting top & bottom safe areas
           "inset-x-0 bottom-0 max-h-[calc(90dvh-env(safe-area-inset-top,0px))] overflow-y-auto rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]",
           // Desktop: centered dialog
           "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:p-6",
-          "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95 max-sm:data-[state=open]:slide-in-from-bottom-6 max-sm:data-[state=closed]:slide-out-to-bottom-6",
+          // Smooth enter & exit animations on both mobile and desktop
+          "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-250 data-[state=closed]:duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "sm:data-[state=open]:fade-in-0 sm:data-[state=closed]:fade-out-0 sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:zoom-out-95",
+          "max-sm:data-[state=open]:slide-in-from-bottom-full max-sm:data-[state=closed]:slide-out-to-bottom-full",
           className,
         )}
         {...props}
