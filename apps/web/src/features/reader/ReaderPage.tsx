@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Copy,
   Highlighter,
+  Keyboard,
   List,
   MessageSquare,
   PanelLeft,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Undo2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +30,9 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { BookCover } from "@/components/BookCover";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -101,6 +105,7 @@ function TocTree({
           <li key={item.id}>
             <button
               type="button"
+              data-active-toc={active ? "true" : undefined}
               onClick={() => item.href && onSelect(item.href)}
               style={{ paddingLeft: `${12 + depth * 14}px` }}
               className={cn(
@@ -154,10 +159,28 @@ export function ReaderPage() {
   const mobileDrawerOpen = useUiStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen);
 
-  // Mobile immersive chrome toggle (starts visible briefly, tap center to hide/show)
+  // Mobile immersive chrome toggle (auto-hides gently shortly after opening or when turning pages)
   const [mobileChromeVisible, setMobileChromeVisible] = useState(true);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tocFilter, setTocFilter] = useState("");
+  const desktopTocScrollRef = useRef<HTMLDivElement>(null);
+  const mobileTocScrollRef = useRef<HTMLDivElement>(null);
+
+  // Mobile studio bottom sheet drag-to-dismiss state
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetDragStartRef = useRef<number | null>(null);
+
+  // Scrubber preview state
+  const [scrubPercent, setScrubPercent] = useState<number | null>(null);
+
+  // Jump-back location stack (return to previous spot after jumping via TOC/search/highlight/scrubber)
+  const [jumpBack, setJumpBack] = useState<{
+    cfi?: string;
+    progress: number;
+    chapter: string;
+  } | null>(null);
+  const jumpBackTimerRef = useRef<number | null>(null);
 
   // Queries
   const bookQuery = useBookQuery(bookId);
@@ -190,10 +213,37 @@ export function ReaderPage() {
   } | null>(null);
   const [pendingQuote, setPendingQuote] = useState<ChatQuote | null>(null);
 
+  // Auto-hide mobile top/bottom chrome briefly after opening book for pure reading immersion
+  useEffect(() => {
+    if (!isMobile) return;
+    setMobileChromeVisible(true);
+    const timer = window.setTimeout(() => {
+      setMobileChromeVisible(false);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [bookId, isMobile]);
+
+  // Smoothly scroll active chapter into center when TOC opens
+  useEffect(() => {
+    if (!tocOpen && !mobileTocOpen) return;
+    const timer = window.setTimeout(() => {
+      const container = mobileTocOpen ? mobileTocScrollRef.current : desktopTocScrollRef.current;
+      container
+        ?.querySelector<HTMLElement>('[data-active-toc="true"]')
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [tocOpen, mobileTocOpen]);
+
   // Debounced progress persistence
   const progressTimerRef = useRef<number | null>(null);
+  const lastLocationCfiRef = useRef<string | undefined>(undefined);
   const handleLocationChange = useCallback(
     (loc: ReaderLocationUpdate) => {
+      if (lastLocationCfiRef.current && loc.currentCfi && loc.currentCfi !== lastLocationCfiRef.current) {
+        if (isMobile) setMobileChromeVisible(false);
+      }
+      lastLocationCfiRef.current = loc.currentCfi;
       setLiveProgress(loc);
       if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
       progressTimerRef.current = window.setTimeout(() => {
@@ -213,14 +263,30 @@ export function ReaderPage() {
           .catch(() => undefined);
       }, 600);
     },
-    [bookId, qc],
+    [bookId, isMobile, qc],
   );
 
   useEffect(() => {
     return () => {
       if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      if (jumpBackTimerRef.current) window.clearTimeout(jumpBackTimerRef.current);
     };
   }, []);
+
+  const jumpWithReturn = useCallback(
+    (target: string | number | { fraction: number }) => {
+      const prevCfi = liveProgress?.currentCfi ?? book?.currentCfi ?? undefined;
+      const prevProgress = Math.round(liveProgress?.progress ?? book?.progress ?? 0);
+      const prevChapter = liveProgress?.currentChapter ?? book?.currentChapter ?? "";
+      if (prevCfi || prevProgress > 0) {
+        setJumpBack({ cfi: prevCfi, progress: prevProgress, chapter: prevChapter });
+        if (jumpBackTimerRef.current) window.clearTimeout(jumpBackTimerRef.current);
+        jumpBackTimerRef.current = window.setTimeout(() => setJumpBack(null), 10_000);
+      }
+      void surfaceRef.current?.goTo(target);
+    },
+    [book?.currentCfi, book?.currentChapter, book?.progress, liveProgress],
+  );
 
   // Reading duration tracker
   useEffect(() => {
@@ -242,32 +308,89 @@ export function ReaderPage() {
     };
   }, [bookId]);
 
-  // Keyboard shortcuts
+  // Full keyboard shortcuts for fluent desktop reading
+  const readerPrefsRef = useRef(readerPrefs);
+  readerPrefsRef.current = readerPrefs;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (
+      const inInput =
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
-        (e.target as HTMLElement | null)?.isContentEditable
-      ) {
+        (e.target as HTMLElement | null)?.isContentEditable;
+
+      // Cmd/Ctrl + F opens in-book search even outside inputs
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setActiveRightPanel("search");
+        if (isMobile) setMobileDrawerOpen(true);
         return;
       }
+
+      if (inInput) return;
+
       if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
         e.preventDefault();
         void surfaceRef.current?.prev();
       } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
         e.preventDefault();
         void surfaceRef.current?.next();
-      } else if (e.key === "Escape") {
-        setSelection(null);
-        setClickedHighlight(null);
-        setCommentDraft(null);
+      } else if (e.key === " ") {
+        e.preventDefault();
+        if (e.shiftKey) void surfaceRef.current?.prev();
+        else void surfaceRef.current?.next();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === "t") {
+          e.preventDefault();
+          if (isMobile) setMobileTocOpen(!mobileTocOpen);
+          else toggleTocOpen();
+        } else if (lower === "a") {
+          e.preventDefault();
+          if (isMobile) {
+            setActiveRightPanel("ai");
+            setMobileDrawerOpen(!mobileDrawerOpen);
+          } else {
+            toggleRightPanel("ai");
+          }
+        } else if (e.key === "/") {
+          e.preventDefault();
+          setActiveRightPanel("search");
+          if (isMobile) setMobileDrawerOpen(true);
+        } else if (e.key === "[") {
+          e.preventDefault();
+          const nextSize = Math.max(13, (readerPrefsRef.current.fontSize ?? 17) - 1);
+          updatePrefs.mutate({ readerPreferences: { fontSize: nextSize } });
+          toast(`字号 ${nextSize}px`, { id: "reader-font-size", duration: 1200 });
+        } else if (e.key === "]") {
+          e.preventDefault();
+          const nextSize = Math.min(28, (readerPrefsRef.current.fontSize ?? 17) + 1);
+          updatePrefs.mutate({ readerPreferences: { fontSize: nextSize } });
+          toast(`字号 ${nextSize}px`, { id: "reader-font-size", duration: 1200 });
+        } else if (e.key === "?") {
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
+        } else if (e.key === "Escape") {
+          setSelection(null);
+          setClickedHighlight(null);
+          setCommentDraft(null);
+          setShortcutsOpen(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [
+    isMobile,
+    mobileDrawerOpen,
+    mobileTocOpen,
+    setActiveRightPanel,
+    setMobileDrawerOpen,
+    setMobileTocOpen,
+    toggleRightPanel,
+    toggleTocOpen,
+    updatePrefs,
+  ]);
 
   const createHighlightMutation = useMutation({
     mutationFn: (input: Parameters<typeof api.createHighlight>[1]) =>
@@ -539,11 +662,12 @@ export function ReaderPage() {
             currentTab === "comments" ||
             currentTab === "glossary") && (
             <AnnotationsPanel
-              bookId={book.id}
+              book={book}
               mode={currentTab}
               highlights={highlights}
+              discussions={discussions}
               onJumpToCfi={(cfi) => {
-                void surfaceRef.current?.goTo(cfi);
+                jumpWithReturn(cfi);
                 if (isMobile) setMobileDrawerOpen(false);
               }}
             />
@@ -553,7 +677,7 @@ export function ReaderPage() {
               bookId={book.id}
               discussions={discussions}
               onJumpToCfi={(cfi) => {
-                void surfaceRef.current?.goTo(cfi);
+                jumpWithReturn(cfi);
                 if (isMobile) setMobileDrawerOpen(false);
               }}
             />
@@ -561,8 +685,9 @@ export function ReaderPage() {
           {currentTab === "mindmap" && (
             <MindMapPanel
               book={book}
+              currentChapter={currentChapter}
               onJumpToTarget={(target) => {
-                void surfaceRef.current?.goTo(target);
+                jumpWithReturn(target);
                 if (isMobile) setMobileDrawerOpen(false);
               }}
             />
@@ -572,7 +697,7 @@ export function ReaderPage() {
             <SearchPanel
               bookId={book.id}
               onJumpToTarget={(target) => {
-                void surfaceRef.current?.goTo(target);
+                jumpWithReturn(target);
                 if (isMobile) setMobileDrawerOpen(false);
               }}
             />
@@ -585,12 +710,14 @@ export function ReaderPage() {
     book,
     activeGroup,
     currentTab,
+    currentChapter,
     pendingQuote,
     highlights,
     discussions,
     resources,
     sessions,
     isMobile,
+    jumpWithReturn,
     setActiveRightPanel,
     setMobileDrawerOpen,
   ]);
@@ -674,12 +801,21 @@ export function ReaderPage() {
             />
             <button
               type="button"
-              title="全书检索"
+              title="全书检索 (⌘F)"
               aria-label="全书检索"
               onClick={() => setActiveRightPanel("search")}
               className="flex size-8 cursor-pointer items-center justify-center rounded-md opacity-70 transition-all hover:bg-current/8 hover:opacity-100"
             >
               <Search className="size-4" />
+            </button>
+            <button
+              type="button"
+              title="快捷键 (?)"
+              aria-label="快捷键"
+              onClick={() => setShortcutsOpen(true)}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-md opacity-60 transition-all hover:bg-current/8 hover:opacity-100"
+            >
+              <Keyboard className="size-4" />
             </button>
             <button
               type="button"
@@ -769,9 +905,15 @@ export function ReaderPage() {
               setSelection(null);
             }}
             onTapZone={(zone) => {
-              if (zone === "left") void surfaceRef.current?.prev();
-              else if (zone === "right") void surfaceRef.current?.next();
-              else setMobileChromeVisible((v) => !v);
+              if (zone === "left") {
+                setMobileChromeVisible(false);
+                void surfaceRef.current?.prev();
+              } else if (zone === "right") {
+                setMobileChromeVisible(false);
+                void surfaceRef.current?.next();
+              } else {
+                setMobileChromeVisible((v) => !v);
+              }
             }}
           />
         )}
@@ -805,13 +947,76 @@ export function ReaderPage() {
         )}
       </div>
 
-      {/* Whisper-quiet Editorial Footer */}
+      {/* Jump-Back Floating Return Pill (after non-sequential TOC/search/highlight/scrubber jump) */}
+      {jumpBack && !selection && !commentDraft && (
+        <div className="animate-editorial-pop absolute bottom-10 left-4 z-20 flex items-center gap-1 rounded-full bg-popover/95 py-1 pl-3 pr-1.5 text-xs text-popover-foreground shadow-[0_8px_24px_-4px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] backdrop-blur-md dark:ring-white/[0.12]">
+          <button
+            type="button"
+            onClick={() => {
+              const target = jumpBack.cfi ?? { fraction: jumpBack.progress / 100 };
+              setJumpBack(null);
+              void surfaceRef.current?.goTo(target);
+            }}
+            className="flex cursor-pointer items-center gap-1.5 font-medium hover:opacity-80"
+          >
+            <Undo2 className="size-3.5 text-editorial-amber" />
+            <span>返回刚才位置</span>
+            <span className="tabular-nums opacity-65">{jumpBack.progress}%</span>
+          </button>
+          <button
+            type="button"
+            aria-label="关闭返回提示"
+            onClick={() => setJumpBack(null)}
+            className="flex size-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Whisper-quiet Editorial Footer + Hover Interactive Progress Scrubber (Desktop) */}
       <footer
         style={{ color: resolvedStyle.mutedTextColor }}
-        className="safe-pb flex h-7 shrink-0 items-center justify-between px-5 text-[11px] select-none opacity-75"
+        className="group/footer safe-pb relative flex h-8 shrink-0 items-center justify-between px-5 text-[11px] select-none"
       >
-        <span className="truncate max-w-[70%]">{currentChapter || book.title}</span>
-        <span className="tabular-nums">{currentPercent}%</span>
+        {/* Ultra-thin amber hairline progress indicator */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-current/8">
+          <div
+            className="h-full bg-editorial-amber/75 transition-[width] duration-300"
+            style={{ width: `${scrubPercent ?? currentPercent}%` }}
+          />
+        </div>
+
+        {/* Desktop hover-revealed progress scrubber */}
+        {!isMobile && book.kind !== "demo" && (
+          <div className="absolute inset-x-4 -top-2.5 z-10 flex items-center opacity-0 transition-opacity duration-150 group-hover/footer:opacity-100 focus-within:opacity-100">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              aria-label="拖动调整阅读进度"
+              value={scrubPercent ?? currentPercent}
+              onChange={(e) => setScrubPercent(Number(e.target.value))}
+              onMouseUp={(e) => {
+                const val = Number((e.target as HTMLInputElement).value);
+                setScrubPercent(null);
+                jumpWithReturn({ fraction: val / 100 });
+              }}
+              onKeyUp={(e) => {
+                const val = Number((e.target as HTMLInputElement).value);
+                setScrubPercent(null);
+                jumpWithReturn({ fraction: val / 100 });
+              }}
+              className="reader-scrubber h-4 w-full"
+            />
+          </div>
+        )}
+
+        <span className="max-w-[70%] truncate opacity-75">{currentChapter || book.title}</span>
+        <span className="tabular-nums opacity-75">
+          {scrubPercent != null ? `跳转至 ${scrubPercent}%` : `${currentPercent}%`}
+        </span>
       </footer>
 
       {/* Mobile Floating Bottom Dock (tap center to toggle) */}
@@ -819,16 +1024,45 @@ export function ReaderPage() {
         <div
           style={paperChromeStyle}
           className={cn(
-            "safe-pb fixed inset-x-0 bottom-0 z-20 border-t px-3 pt-2 pb-1 backdrop-blur-md transition-all duration-200",
+            "safe-pb fixed inset-x-0 bottom-0 z-20 border-t px-4 pt-2.5 pb-1 backdrop-blur-md transition-all duration-200",
             mobileChromeVisible && !selection
               ? "translate-y-0 opacity-100"
               : "pointer-events-none translate-y-full opacity-0",
           )}
         >
-          <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] opacity-70">
-            <span className="truncate">{currentChapter || "正文"}</span>
-            <span className="tabular-nums">{currentPercent}%</span>
+          <div className="mb-1 flex items-center justify-between text-[11px] opacity-75">
+            <span className="max-w-[75%] truncate">{currentChapter || "正文"}</span>
+            <span className="tabular-nums font-medium">{scrubPercent ?? currentPercent}%</span>
           </div>
+          {book.kind !== "demo" && (
+            <div className="mb-1.5 flex items-center">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                aria-label="拖动调整阅读进度"
+                value={scrubPercent ?? currentPercent}
+                onChange={(e) => setScrubPercent(Number(e.target.value))}
+                onTouchEnd={(e) => {
+                  const val = Number((e.target as HTMLInputElement).value);
+                  setScrubPercent(null);
+                  jumpWithReturn({ fraction: val / 100 });
+                }}
+                onMouseUp={(e) => {
+                  const val = Number((e.target as HTMLInputElement).value);
+                  setScrubPercent(null);
+                  jumpWithReturn({ fraction: val / 100 });
+                }}
+                style={{
+                  background: `linear-gradient(to right, var(--editorial-amber) ${scrubPercent ?? currentPercent}%, rgba(128,128,128,0.25) ${scrubPercent ?? currentPercent}%)`,
+                  height: "3px",
+                  borderRadius: "999px",
+                }}
+                className="reader-scrubber w-full"
+              />
+            </div>
+          )}
           <div className="grid grid-cols-4">
             <button
               type="button"
@@ -929,7 +1163,10 @@ export function ReaderPage() {
                       />
                     </div>
                   )}
-                  <div className="editorial-scroll min-h-0 flex-1 overflow-y-auto p-2">
+                  <div
+                    ref={desktopTocScrollRef}
+                    className="editorial-scroll min-h-0 flex-1 overflow-y-auto p-2"
+                  >
                     {book.toc.length === 0 ? (
                       <p className="p-4 text-center text-xs text-muted-foreground">暂无目录</p>
                     ) : (
@@ -937,7 +1174,7 @@ export function ReaderPage() {
                         items={book.toc}
                         currentChapter={currentChapter}
                         filter={tocFilter}
-                        onSelect={(href) => void surfaceRef.current?.goTo(href)}
+                        onSelect={(href) => jumpWithReturn(href)}
                       />
                     )}
                   </div>
@@ -964,14 +1201,14 @@ export function ReaderPage() {
         <>
           <div className="min-w-0 flex-1">{readerCanvas}</div>
 
-          {/* Mobile TOC Drawer */}
+          {/* Mobile Animated TOC Drawer */}
           {mobileTocOpen && (
             <div
-              className="fixed inset-0 z-40 flex bg-black/40 backdrop-blur-[1px]"
+              className="animate-editorial-fade fixed inset-0 z-40 flex bg-black/40 backdrop-blur-[1px]"
               onClick={() => setMobileTocOpen(false)}
             >
               <aside
-                className="safe-pt safe-pb flex h-full w-[min(84vw,330px)] flex-col bg-background shadow-2xl"
+                className="animate-editorial-drawer-left safe-pt safe-pb flex h-full w-[min(84vw,330px)] flex-col bg-background shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center gap-3 border-b border-border/60 p-4">
@@ -1002,13 +1239,13 @@ export function ReaderPage() {
                     />
                   </div>
                 )}
-                <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+                <div ref={mobileTocScrollRef} className="min-h-0 flex-1 overflow-y-auto p-2.5">
                   <TocTree
                     items={book.toc}
                     currentChapter={currentChapter}
                     filter={tocFilter}
                     onSelect={(href) => {
-                      void surfaceRef.current?.goTo(href);
+                      jumpWithReturn(href);
                       setMobileTocOpen(false);
                     }}
                   />
@@ -1026,24 +1263,62 @@ export function ReaderPage() {
             onOpenChange={setMobileSettingsOpen}
           />
 
-          {/* Mobile Studio Bottom Sheet */}
+          {/* Mobile Studio Bottom Sheet with real Drag-to-Dismiss */}
           {mobileDrawerOpen && (
             <div
-              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40 backdrop-blur-[1px]"
-              onClick={() => setMobileDrawerOpen(false)}
+              className="animate-editorial-fade fixed inset-0 z-40 flex flex-col justify-end bg-black/40 backdrop-blur-[1px]"
+              onClick={() => {
+                setSheetDragY(0);
+                setMobileDrawerOpen(false);
+              }}
             >
               <div
-                className="safe-pb flex h-[88dvh] flex-col overflow-hidden rounded-t-2xl bg-background shadow-2xl"
+                style={{
+                  transform: sheetDragY > 0 ? `translateY(${sheetDragY}px)` : undefined,
+                  transition:
+                    sheetDragStartRef.current != null
+                      ? "none"
+                      : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }}
+                className="animate-editorial-sheet safe-pb flex h-[88dvh] flex-col overflow-hidden rounded-t-2xl bg-background shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <button
-                  type="button"
-                  aria-label="收起面板"
-                  onClick={() => setMobileDrawerOpen(false)}
-                  className="flex w-full shrink-0 justify-center py-2.5"
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="下拉或点击收起面板"
+                  onClick={() => {
+                    setSheetDragY(0);
+                    setMobileDrawerOpen(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      setSheetDragY(0);
+                      setMobileDrawerOpen(false);
+                    }
+                  }}
+                  onTouchStart={(e) => {
+                    sheetDragStartRef.current = e.touches[0]?.clientY ?? null;
+                  }}
+                  onTouchMove={(e) => {
+                    if (sheetDragStartRef.current == null) return;
+                    const dy = (e.touches[0]?.clientY ?? 0) - sheetDragStartRef.current;
+                    setSheetDragY(Math.max(0, dy));
+                  }}
+                  onTouchEnd={() => {
+                    const dragged = sheetDragY;
+                    sheetDragStartRef.current = null;
+                    if (dragged > 92) {
+                      setSheetDragY(0);
+                      setMobileDrawerOpen(false);
+                    } else {
+                      setSheetDragY(0);
+                    }
+                  }}
+                  className="flex w-full shrink-0 cursor-grab touch-none justify-center py-3 active:cursor-grabbing"
                 >
-                  <span className="h-1 w-9 rounded-full bg-border" />
-                </button>
+                  <span className="h-1 w-10 rounded-full bg-border" />
+                </div>
                 <div className="min-h-0 flex-1 overflow-hidden">{studioDrawerContent}</div>
               </div>
             </div>
@@ -1056,7 +1331,9 @@ export function ReaderPage() {
         <div
           className={cn(
             "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
-            isMobile && "inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5",
+            isMobile
+              ? "animate-editorial-sheet inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5"
+              : "animate-editorial-pop",
           )}
           style={
             isMobile
@@ -1146,62 +1423,181 @@ export function ReaderPage() {
         </div>
       )}
 
-      {/* Existing Highlight Click Toolbar */}
-      {clickedHighlight && !commentDraft && (
-        <div
-          className={cn(
-            "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
-            isMobile && "inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5",
-          )}
-          style={
-            isMobile
-              ? undefined
-              : {
-                  left: Math.min(window.innerWidth - 270, Math.max(12, clickedHighlight.rect.left)),
-                  top: Math.max(54, clickedHighlight.rect.top - 48),
-                }
-          }
-        >
-          <Button
-            variant="ghost"
-            size="xs"
-            className="rounded-full"
-            onClick={() =>
-              setCommentDraft({
-                mode: "edit",
-                targetHighlight: clickedHighlight.highlight,
-                text: clickedHighlight.highlight.comment ?? "",
-              })
+      {/* Existing Highlight / Comment / Term Inline Preview Popover */}
+      {clickedHighlight && !commentDraft && (() => {
+        const hl = clickedHighlight.highlight;
+        const isTerm = hl.kind === "term";
+        const hasBody = Boolean((isTerm && hl.definition?.trim()) || hl.comment?.trim());
+
+        if (hasBody) {
+          return (
+            <div
+              className={cn(
+                "fixed z-30 flex flex-col gap-2.5 bg-popover/98 p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] backdrop-blur-md dark:ring-white/[0.12]",
+                isMobile
+                  ? "animate-editorial-sheet inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom))]"
+                  : "animate-editorial-pop w-[328px] rounded-xl",
+              )}
+              style={
+                isMobile
+                  ? undefined
+                  : {
+                      left: Math.min(window.innerWidth - 344, Math.max(12, clickedHighlight.rect.left)),
+                      top: Math.min(
+                        window.innerHeight - 240,
+                        Math.max(54, clickedHighlight.rect.top + clickedHighlight.rect.height + 10),
+                      ),
+                    }
+              }
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="line-clamp-2 border-l-2 border-editorial-amber/80 pl-2.5 font-editorial-serif text-xs leading-relaxed text-muted-foreground">
+                  {hl.text}
+                </p>
+                <button
+                  type="button"
+                  aria-label="关闭预览"
+                  onClick={() => setClickedHighlight(null)}
+                  className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+
+              <div className="editorial-scroll max-h-44 overflow-y-auto text-[13px] leading-relaxed text-foreground">
+                {isTerm && hl.definition ? (
+                  <MarkdownContent content={hl.definition} />
+                ) : (
+                  <p className="whitespace-pre-wrap">{hl.comment}</p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-1 border-t border-border/55 pt-2">
+                <div className="flex items-center gap-1">
+                  {!isTerm && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() =>
+                        setCommentDraft({
+                          mode: "edit",
+                          targetHighlight: hl,
+                          text: hl.comment ?? "",
+                        })
+                      }
+                    >
+                      <MessageSquare className="size-3" />
+                      编辑
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      setPendingQuote({ text: hl.text, chapter: hl.chapter });
+                      setActiveRightPanel("ai");
+                      if (isMobile) setMobileDrawerOpen(true);
+                      setClickedHighlight(null);
+                    }}
+                  >
+                    <Sparkles className="size-3" />
+                    问伴读
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      setActiveRightPanel(isTerm ? "glossary" : "comments");
+                      if (isMobile) setMobileDrawerOpen(true);
+                      setClickedHighlight(null);
+                    }}
+                  >
+                    全部批注
+                  </Button>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-muted-foreground hover:text-destructive"
+                  onClick={() => deleteHighlightMutation.mutate(hl.id)}
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            className={cn(
+              "fixed z-30 flex items-center gap-0.5 rounded-full bg-popover/96 p-1 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_12px_32px_-4px_rgba(15,15,15,0.2)] backdrop-blur-md dark:ring-white/[0.12]",
+              isMobile
+                ? "animate-editorial-sheet inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] justify-around py-1.5"
+                : "animate-editorial-pop",
+            )}
+            style={
+              isMobile
+                ? undefined
+                : {
+                    left: Math.min(window.innerWidth - 300, Math.max(12, clickedHighlight.rect.left)),
+                    top: Math.max(54, clickedHighlight.rect.top - 48),
+                  }
             }
           >
-            <MessageSquare className="size-3.5" />
-            {clickedHighlight.highlight.comment ? "编辑评论" : "添加评论"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="rounded-full"
-            onClick={() => {
-              setActiveRightPanel(
-                clickedHighlight.highlight.kind === "comment" ? "comments" : "highlights",
-              );
-              if (isMobile) setMobileDrawerOpen(true);
-              setClickedHighlight(null);
-            }}
-          >
-            查看批注
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="rounded-full text-destructive hover:text-destructive"
-            onClick={() => deleteHighlightMutation.mutate(clickedHighlight.highlight.id)}
-          >
-            <Trash2 className="size-3.5" />
-            取消
-          </Button>
-        </div>
-      )}
+            <Button
+              variant="ghost"
+              size="xs"
+              className="rounded-full"
+              onClick={() =>
+                setCommentDraft({
+                  mode: "edit",
+                  targetHighlight: hl,
+                  text: hl.comment ?? "",
+                })
+              }
+            >
+              <MessageSquare className="size-3.5" />
+              添加评论
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="rounded-full"
+              onClick={() => {
+                setPendingQuote({ text: hl.text, chapter: hl.chapter });
+                setActiveRightPanel("ai");
+                if (isMobile) setMobileDrawerOpen(true);
+                setClickedHighlight(null);
+              }}
+            >
+              <Sparkles className="size-3.5" />
+              伴读
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="rounded-full"
+              onClick={() => {
+                setActiveRightPanel("highlights");
+                if (isMobile) setMobileDrawerOpen(true);
+                setClickedHighlight(null);
+              }}
+            >
+              查看批注
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="rounded-full text-destructive hover:text-destructive"
+              onClick={() => deleteHighlightMutation.mutate(hl.id)}
+            >
+              <Trash2 className="size-3.5" />
+              取消
+            </Button>
+          </div>
+        );
+      })()}
 
       {/* Inline Floating Comment Composer (Mobile bottom-docked, Desktop anchored cleanly) */}
       {commentDraft && (
@@ -1209,8 +1605,8 @@ export function ReaderPage() {
           className={cn(
             "fixed z-35 bg-popover p-3.5 text-popover-foreground ring-1 ring-black/[0.08] shadow-[0_16px_42px_-6px_rgba(15,15,15,0.24)] dark:ring-white/[0.12]",
             isMobile
-              ? "inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom))]"
-              : "w-[320px] rounded-xl",
+              ? "animate-editorial-sheet inset-x-0 bottom-0 rounded-t-2xl pb-[calc(14px+env(safe-area-inset-bottom))]"
+              : "animate-editorial-pop w-[320px] rounded-xl",
           )}
           style={isMobile ? undefined : { left: commentLeft, top: commentTop }}
         >
@@ -1252,6 +1648,32 @@ export function ReaderPage() {
           </div>
         </div>
       )}
+
+      {/* Keyboard Shortcuts Reference Dialog */}
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogTitle>阅读快捷键</DialogTitle>
+          <div className="divide-y divide-border/55 pt-1 text-xs">
+            {[
+              { keys: "← / ↑ / Shift+Space", desc: "上一页" },
+              { keys: "→ / ↓ / Space", desc: "下一页" },
+              { keys: "双指左右滑 / 滚轮", desc: "触控板与鼠标翻页" },
+              { keys: "T", desc: "展开 / 收起目录" },
+              { keys: "A", desc: "展开 / 收起 AI 伴读" },
+              { keys: "⌘F 或 /", desc: "全书正文检索" },
+              { keys: "[ / ]", desc: "缩小 / 增大字号" },
+              { keys: "?", desc: "打开快捷键速查" },
+            ].map((row) => (
+              <div key={row.desc} className="flex items-center justify-between py-2.5">
+                <span className="text-muted-foreground">{row.desc}</span>
+                <kbd className="rounded border border-border/80 bg-foreground/[0.04] px-2 py-0.5 font-mono text-[11px] text-foreground">
+                  {row.keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -9,10 +9,11 @@ import {
   type Node,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Loader2, Sparkles, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Loader2, Maximize2, Sparkles, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -92,16 +93,32 @@ function buildDagreGraph(mindMap: ChapterMindMap): { nodes: Node[]; edges: Edge[
 
 export function MindMapPanel({
   book,
+  currentChapter,
   onJumpToTarget,
 }: {
   book: BookItem;
+  currentChapter?: string;
   onJumpToTarget: (target: string) => void;
 }) {
   const qc = useQueryClient();
   const chapters = useMemo(() => flattenTocItems(book.toc), [book.toc]);
-  const [chapterId, setChapterId] = useState(chapters[0]?.id ?? "");
+  const matchedChapterId = useMemo(() => {
+    if (!currentChapter) return "";
+    const target = currentChapter.trim().toLowerCase();
+    return chapters.find((c) => c.label.trim().toLowerCase() === target)?.id ?? "";
+  }, [chapters, currentChapter]);
+
+  const userPickedChapterRef = useRef(false);
+  const [chapterId, setChapterId] = useState(matchedChapterId || chapters[0]?.id || "");
   const [generatingStage, setGeneratingStage] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<MindMapNode | null>(null);
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+
+  useEffect(() => {
+    if (!userPickedChapterRef.current && matchedChapterId) {
+      setChapterId(matchedChapterId);
+    }
+  }, [matchedChapterId]);
 
   const mindMapsQuery = useMindMapsQuery(book.id);
   const providersQuery = useAiProvidersQuery();
@@ -172,8 +189,14 @@ export function MindMapPanel({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* Compact Chapter Picker & Action Toolbar */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/55 px-3 py-2">
-        <Select value={chapterId} onValueChange={setChapterId}>
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/55 px-3 py-2">
+        <Select
+          value={chapterId}
+          onValueChange={(val) => {
+            userPickedChapterRef.current = true;
+            setChapterId(val);
+          }}
+        >
           <SelectTrigger className="h-8 flex-1 text-xs">
             <SelectValue placeholder="选择章节" />
           </SelectTrigger>
@@ -199,6 +222,17 @@ export function MindMapPanel({
           )}
           生成
         </Button>
+        {graph && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="全屏查看导图"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={() => setFullscreenOpen(true)}
+          >
+            <Maximize2 className="size-3.5" />
+          </Button>
+        )}
         {activeMindMap && (
           <Button
             variant="ghost"
@@ -276,6 +310,33 @@ export function MindMapPanel({
           </div>
         </div>
       )}
+      {/* Fullscreen MindMap Dialog */}
+      <Dialog open={fullscreenOpen} onOpenChange={setFullscreenOpen}>
+        <DialogContent className="flex h-[84vh] max-w-5xl flex-col gap-3">
+          <DialogTitle className="font-editorial-serif">
+            {activeMindMap?.chapterTitle || "章节思维导图"}
+          </DialogTitle>
+          <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-border/70">
+            {graph && (
+              <ReactFlow
+                nodes={graph.nodes}
+                edges={graph.edges}
+                fitView
+                onNodeClick={(_, node) => {
+                  const raw = (node.data as { raw?: MindMapNode }).raw;
+                  if (raw?.sources?.[0]) {
+                    setSelectedNode(raw);
+                    setFullscreenOpen(false);
+                  }
+                }}
+              >
+                <Background gap={24} size={1} color="var(--border)" />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

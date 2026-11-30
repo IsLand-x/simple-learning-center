@@ -2,6 +2,8 @@ import type { BookItem, BookList } from "@learning-center/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  ArrowDownUp,
+  ArrowRight,
   BookOpen,
   Bookmark,
   Check,
@@ -25,7 +27,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { BookCover } from "@/components/BookCover";
@@ -38,6 +40,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -56,11 +61,20 @@ import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
 
 type ShelfTab = "reading" | "archived" | "lists" | "trash";
+type ShelfSort = "recent" | "added" | "progress" | "title";
+
+const SORT_LABELS: Record<ShelfSort, string> = {
+  recent: "最近阅读",
+  added: "最近导入",
+  progress: "阅读进度",
+  title: "书名排序",
+};
 
 export function LibraryPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const { data: session } = authClient.useSession();
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const cycleTheme = useUiStore((s) => s.cycleTheme);
@@ -75,8 +89,30 @@ export function LibraryPage() {
   };
 
   const [tab, setTab] = useState<ShelfTab>("reading");
+  const [sortBy, setSortBy] = useState<ShelfSort>("recent");
   const [search, setSearch] = useState("");
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  // Cmd/Ctrl+K or '/' focuses search immediately
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inInput =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        (e.target as HTMLElement | null)?.isContentEditable;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (!inInput && e.key === "/" && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
@@ -192,6 +228,26 @@ export function LibraryPage() {
     },
   });
 
+  const toggleBookInListMutation = useMutation({
+    mutationFn: ({ list, bookId }: { list: BookList; bookId: string }) => {
+      const exists = list.bookIds.includes(bookId);
+      const nextIds = exists
+        ? list.bookIds.filter((id) => id !== bookId)
+        : [...list.bookIds, bookId];
+      return api.updateBookList(list.id, {
+        name: list.name,
+        note: list.note,
+        bookIds: nextIds,
+      });
+    },
+    onSuccess: (_, { list, bookId }) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.bookLists });
+      const wasIn = list.bookIds.includes(bookId);
+      toast.success(wasIn ? `已从「${list.name}」移出` : `已加入「${list.name}」`);
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "操作失败"),
+  });
+
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploading(true);
@@ -235,24 +291,49 @@ export function LibraryPage() {
 
   const readingCount = useMemo(() => books.filter((b) => !b.archivedAt).length, [books]);
 
+  const continueBook = useMemo(() => {
+    const active = books.filter((b) => !b.archivedAt && (b.locationUpdatedAt || b.progress > 0));
+    if (active.length === 0) return null;
+    return [...active].sort(
+      (a, b) => (b.locationUpdatedAt ?? b.updatedAt) - (a.locationUpdatedAt ?? a.updatedAt),
+    )[0]!;
+  }, [books]);
+
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
     const matchQuery = (b: BookItem) =>
       !q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q);
 
-    if (tab === "trash") return trashBooks.filter(matchQuery);
-    if (tab === "archived") return books.filter((b) => Boolean(b.archivedAt) && matchQuery(b));
-    if (tab === "lists") {
+    let list: BookItem[];
+    if (tab === "trash") {
+      return trashBooks.filter(matchQuery);
+    } else if (tab === "archived") {
+      list = books.filter((b) => Boolean(b.archivedAt) && matchQuery(b));
+    } else if (tab === "lists") {
       if (!selectedListId) return [];
-      const list = bookLists.find((l) => l.id === selectedListId);
-      if (!list) return [];
+      const activeBookList = bookLists.find((l) => l.id === selectedListId);
+      if (!activeBookList) return [];
       const byId = new Map(books.map((b) => [b.id, b]));
-      return list.bookIds
+      list = activeBookList.bookIds
         .map((id) => byId.get(id))
         .filter((b): b is BookItem => b !== undefined && matchQuery(b));
+    } else {
+      list = books.filter((b) => !b.archivedAt && matchQuery(b));
     }
-    return books.filter((b) => !b.archivedAt && matchQuery(b));
-  }, [books, trashBooks, bookLists, tab, selectedListId, search]);
+
+    return [...list].sort((a, b) => {
+      // Keep pinned books surfaced first on shelf tabs
+      const pinDiff = (b.pinnedAt ? 1 : 0) - (a.pinnedAt ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      if (sortBy === "added") return b.createdAt - a.createdAt;
+      if (sortBy === "progress") return b.progress - a.progress;
+      if (sortBy === "title") return a.title.localeCompare(b.title, "zh-CN");
+      return (
+        (b.locationUpdatedAt ?? b.updatedAt ?? b.createdAt) -
+        (a.locationUpdatedAt ?? a.updatedAt ?? a.createdAt)
+      );
+    });
+  }, [books, trashBooks, bookLists, tab, selectedListId, search, sortBy]);
 
   const activeList = bookLists.find((l) => l.id === selectedListId) ?? null;
 
@@ -332,9 +413,16 @@ export function LibraryPage() {
                 <div className="relative w-56">
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/75" />
                   <Input
+                    ref={searchInputRef}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="搜索书名或作者"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setSearch("");
+                        searchInputRef.current?.blur();
+                      }
+                    }}
+                    placeholder="搜索书名或作者 (⌘K)"
                     className="h-8 rounded-full border-transparent bg-foreground/[0.04] pl-8 pr-7 text-[13px] focus-visible:border-border/80 focus-visible:bg-background"
                   />
                   {search && (
@@ -578,7 +666,71 @@ export function LibraryPage() {
               );
             })}
           </div>
+
+          {tab !== "trash" && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="mb-1.5 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+                >
+                  <ArrowDownUp className="size-3" />
+                  <span>{SORT_LABELS[sortBy]}</span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {(Object.keys(SORT_LABELS) as ShelfSort[]).map((key) => (
+                  <DropdownMenuItem key={key} onClick={() => setSortBy(key)}>
+                    <Check
+                      className={cn("size-3.5", sortBy === key ? "opacity-100" : "opacity-0")}
+                    />
+                    {SORT_LABELS[key]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
+
+        {/* Quiet Continue-Reading Spotlight Strip */}
+        {tab === "reading" && !search && continueBook && (
+          <div
+            onClick={() => navigate(`/books/${continueBook.id}`)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate(`/books/${continueBook.id}`);
+              }
+            }}
+            className="group mt-5 flex cursor-pointer items-center gap-4 border-b border-border/55 pb-5 transition-colors"
+          >
+            <div className="w-11 shrink-0 sm:w-12">
+              <BookCover
+                seed={continueBook.id}
+                title={continueBook.title}
+                author={continueBook.author}
+                coverSrc={continueBook.coverDataUrl || continueBook.coverUrl}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-medium tracking-wide text-editorial-amber">继续阅读</p>
+              <p className="mt-0.5 truncate font-editorial-serif text-[15px] font-medium text-foreground sm:text-base">
+                {continueBook.title}
+              </p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {continueBook.currentChapter || continueBook.author || "上次阅读进度"}
+                {" · "}
+                <span className="tabular-nums">{Math.round(continueBook.progress)}%</span>
+              </p>
+            </div>
+            <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-3 text-xs font-medium text-foreground transition-all group-hover:bg-foreground group-hover:text-background">
+              <span>续读</span>
+              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </div>
+        )}
 
         {/* Book Lists Horizontal Pills */}
         {tab === "lists" && (
@@ -813,6 +965,35 @@ export function LibraryPage() {
                               {book.pinnedAt ? <PinOff /> : <Pin />}
                               {book.pinnedAt ? "取消置顶" : "置顶"}
                             </DropdownMenuItem>
+                            {bookLists.length > 0 && (
+                              <DropdownMenuSub>
+                                <DropdownMenuSubTrigger>
+                                  <FolderPlus className="size-4" />
+                                  加入书单
+                                </DropdownMenuSubTrigger>
+                                <DropdownMenuSubContent className="max-h-64 overflow-y-auto">
+                                  {bookLists.map((list) => {
+                                    const inList = list.bookIds.includes(book.id);
+                                    return (
+                                      <DropdownMenuItem
+                                        key={list.id}
+                                        onClick={() =>
+                                          toggleBookInListMutation.mutate({ list, bookId: book.id })
+                                        }
+                                      >
+                                        <Check
+                                          className={cn(
+                                            "size-3.5",
+                                            inList ? "opacity-100" : "opacity-0",
+                                          )}
+                                        />
+                                        <span className="truncate">{list.name}</span>
+                                      </DropdownMenuItem>
+                                    );
+                                  })}
+                                </DropdownMenuSubContent>
+                              </DropdownMenuSub>
+                            )}
                             <DropdownMenuItem
                               onClick={() =>
                                 updateBookMutation.mutate({

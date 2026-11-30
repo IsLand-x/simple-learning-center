@@ -13,8 +13,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Loader2,
   Plus,
+  RotateCcw,
   Square,
   Trash2,
   X,
@@ -64,6 +66,20 @@ const STARTER_PROMPTS = [
   "解释当前页面最难理解的概念",
   "结合全书语境，提出两个值得深挖的问题",
 ];
+
+function extractAssistantText(items: AiDialogueContentItem[] | undefined, fallback: string): string {
+  if (!items || items.length === 0) return fallback.trim();
+  const text = items
+    .filter((i) => i.type === "message")
+    .map((i) =>
+      Array.isArray(i.content)
+        ? (i.content as Array<{ text?: string }>).map((p) => p.text ?? "").join("")
+        : "",
+    )
+    .join("\n\n")
+    .trim();
+  return text || fallback.trim();
+}
 
 function DialogueItemsView({
   items,
@@ -170,6 +186,8 @@ export function AiChatPanel({
   const [activeJob, setActiveJob] = useState<AiJobSnapshot | null>(null);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt?: string } | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [savingDiscussionMsgId, setSavingDiscussionMsgId] = useState<string | null>(null);
 
   const providersQuery = useAiProvidersQuery();
   const prefsQuery = usePreferencesQuery();
@@ -447,42 +465,116 @@ export function AiChatPanel({
           </div>
         ) : (
           <>
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={cn(
-                  "flex flex-col gap-1.5",
-                  msg.role === "user" ? "items-end" : "items-start",
-                )}
-              >
-                {msg.quote?.text && (
-                  <div className="max-w-[92%] rounded-r-md border-l-2 border-editorial-amber/75 bg-editorial-amber-soft/50 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-                    <div className="truncate font-medium text-foreground/75">
-                      {msg.quote.chapter || "引用原文"}
+            {messages.map((msg, idx) => {
+              const prevUserMsg =
+                msg.role === "assistant"
+                  ? [...messages.slice(0, idx)].reverse().find((m) => m.role === "user")
+                  : undefined;
+              const assistantPlainText =
+                msg.role === "assistant"
+                  ? extractAssistantText(msg.dialogueContent, msg.content)
+                  : "";
+              return (
+                <div
+                  key={msg.id}
+                  className={cn(
+                    "group flex flex-col gap-1.5",
+                    msg.role === "user" ? "items-end" : "items-start",
+                  )}
+                >
+                  {msg.quote?.text && (
+                    <div className="max-w-[92%] rounded-r-md border-l-2 border-editorial-amber/75 bg-editorial-amber-soft/50 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+                      <div className="truncate font-medium text-foreground/75">
+                        {msg.quote.chapter || "引用原文"}
+                      </div>
+                      <p className="mt-0.5 line-clamp-3 font-editorial-serif leading-relaxed text-foreground/85">
+                        {msg.quote.text}
+                      </p>
                     </div>
-                    <p className="mt-0.5 line-clamp-3 font-editorial-serif leading-relaxed text-foreground/85">
-                      {msg.quote.text}
-                    </p>
-                  </div>
-                )}
+                  )}
 
-                {msg.role === "user" ? (
-                  <div className="max-w-[90%] rounded-2xl rounded-tr-sm bg-foreground/[0.055] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground">
-                    <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-                  </div>
-                ) : (
-                  <div className="w-full text-[13.5px] leading-relaxed text-foreground">
-                    <DialogueItemsView
-                      items={msg.dialogueContent}
-                      fallbackContent={msg.content}
-                      autoHideReasoning={Boolean(aiPrefs?.autoHideReasoning)}
-                      isRunning={false}
-                      onImageClick={(src, alt) => setLightboxImage({ src, alt })}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
+                  {msg.role === "user" ? (
+                    <div className="max-w-[90%] rounded-2xl rounded-tr-sm bg-foreground/[0.055] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground">
+                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                    </div>
+                  ) : (
+                    <div className="w-full text-[13.5px] leading-relaxed text-foreground">
+                      <DialogueItemsView
+                        items={msg.dialogueContent}
+                        fallbackContent={msg.content}
+                        autoHideReasoning={Boolean(aiPrefs?.autoHideReasoning)}
+                        isRunning={false}
+                        onImageClick={(src, alt) => setLightboxImage({ src, alt })}
+                      />
+                      {assistantPlainText && (
+                        <div className="mt-2 flex items-center gap-1 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(assistantPlainText);
+                              setCopiedMsgId(msg.id);
+                              toast.success("已复制回答");
+                              window.setTimeout(
+                                () => setCopiedMsgId((cur) => (cur === msg.id ? null : cur)),
+                                1500,
+                              );
+                            }}
+                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                          >
+                            {copiedMsgId === msg.id ? (
+                              <Check className="size-3 text-editorial-amber" />
+                            ) : (
+                              <Copy className="size-3" />
+                            )}
+                            <span>复制</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={savingDiscussionMsgId === msg.id}
+                            onClick={async () => {
+                              setSavingDiscussionMsgId(msg.id);
+                              try {
+                                const q =
+                                  prevUserMsg?.content.trim().slice(0, 80) ||
+                                  `关于《${book.title}》的讨论`;
+                                await api.createDiscussion(book.id, {
+                                  question: q,
+                                  content: assistantPlainText,
+                                });
+                                void qc.invalidateQueries({
+                                  queryKey: queryKeys.discussions(book.id),
+                                });
+                                toast.success("已沉淀到笔记 · 讨论");
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "保存讨论失败");
+                              } finally {
+                                setSavingDiscussionMsgId(null);
+                              }
+                            }}
+                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground disabled:opacity-50"
+                          >
+                            <BookmarkPlus className="size-3" />
+                            <span>存为讨论</span>
+                          </button>
+
+                          {prevUserMsg?.content && !isStreaming && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSend(prevUserMsg.content)}
+                              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                            >
+                              <RotateCcw className="size-3" />
+                              <span>重新生成</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             {/* Streaming Active Job */}
             {activeJob && activeJob.conversationId === conversationId && (

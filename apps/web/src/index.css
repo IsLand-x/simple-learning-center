@@ -289,6 +289,101 @@
   opacity: 0.75;
 }
 
+/* Editorial micro-interaction & sheet animations (Apple/Linear deceleration curve) */
+@keyframes editorial-pop {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes editorial-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes editorial-drawer-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes editorial-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-editorial-pop {
+  animation: editorial-pop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-editorial-sheet {
+  animation: editorial-sheet 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-editorial-drawer-left {
+  animation: editorial-drawer-left 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-editorial-fade {
+  animation: editorial-fade 180ms ease-out both;
+}
+
+/* Tactile minimalist progress scrubber */
+.reader-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.reader-scrubber::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+}
+.reader-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--editorial-amber);
+  margin-top: -4.5px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reader-scrubber:active::-webkit-slider-thumb {
+  transform: scale(1.22);
+}
+.reader-scrubber::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+}
+.reader-scrubber::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--editorial-amber);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
