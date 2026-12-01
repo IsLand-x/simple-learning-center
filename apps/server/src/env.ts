@@ -116,7 +116,7 @@ const ownerPassword =
   raw.OWNER_PASSWORD ?? raw.LEARNING_CENTER_PASSWORD ?? "change-me-strong-password";
 
 const port = raw.PORT ?? raw.LEARNING_CENTER_PORT ?? (isProduction ? 4174 : 3001);
-const defaultProdUrl = "https://learning-center.island-x.autos";
+const defaultProdUrl = "https://bookshelf.island-x.autos";
 const appUrl =
   raw.APP_URL ?? (isProduction && raw.LEARNING_CENTER_MODE === "remote" ? defaultProdUrl : "http://localhost:5173");
 const betterAuthUrl =

@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: https://learning-center.island-x.autos
+      url: https://bookshelf.island-x.autos
     permissions:
       contents: read
       packages: read
