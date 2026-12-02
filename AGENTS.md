@@ -47,4 +47,6 @@ pnpm test
 
 - 不提交 `data/`、`.env`、`node_modules`、`dist/`、`apps/server/generated`、SQLite 文件或密钥。
 - 提交前检查 `git status`、`git diff --check` 并运行 `pnpm build && pnpm typecheck && pnpm test`。
+- 对于范围清晰的小改动或确认实现无误且本地验证通过的改动，可直接提交并 `git push` 到远端 `main`；每次 push 后必须持续跟踪 GitHub Actions CI（`gh run watch` 等）直至验证、构建与生产部署全部完成并确认结果。
+- 若多个会话在同一分支上连续 push 触发多次 GitHub CI，新改动应取消此前尚未完成的旧 CI run（workflow 自动取消或手动 `gh run cancel`），由最新一次 CI 统一携带先前提交完成验证与部署；盯到部署完成后汇报结果，并同步告知其他相关会话其改动已随本次部署一并上线。
 - 合并到 `main` 后通过 GitHub Actions 验证并按镜像 digest 部署至生产环境，部署保留既有 `/data` 卷并自动完成 v1→v2 数据迁移。
