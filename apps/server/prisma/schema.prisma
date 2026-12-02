@@ -22,6 +22,8 @@ model User {
   bookLists        BookList[]
   aiProviders      AiProviderConfig[]
   mcpTokens        McpToken[]
+  oauthAuthCodes   OAuthAuthCode[]
+  oauthTokens      OAuthToken[]
   userPreference   UserPreference?
   webSearchConfig  WebSearchConfig?
   cosStorageConfig CosStorageConfig?
@@ -324,6 +326,63 @@ model McpToken {
 
   @@index([ownerId, createdAt])
   @@map("mcp_token")
+}
+
+model OAuthClient {
+  id                      String          @id
+  name                    String
+  redirectUrisJson        String          @map("redirect_uris_json")
+  grantTypesJson          String          @map("grant_types_json")
+  responseTypesJson       String          @map("response_types_json")
+  tokenEndpointAuthMethod String          @default("none") @map("token_endpoint_auth_method")
+  clientSecretHash        String?         @map("client_secret_hash")
+  scope                   String          @default("mcp")
+  createdAt               Float           @map("created_at")
+  authCodes               OAuthAuthCode[]
+  tokens                  OAuthToken[]
+
+  @@map("oauth_client")
+}
+
+model OAuthAuthCode {
+  id                  String      @id
+  codeHash            String      @unique @map("code_hash")
+  clientId            String      @map("client_id")
+  client              OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  ownerId             String      @map("owner_id")
+  owner               User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  redirectUri         String      @map("redirect_uri")
+  codeChallenge       String      @map("code_challenge")
+  codeChallengeMethod String      @default("S256") @map("code_challenge_method")
+  scope               String      @default("mcp")
+  resource            String?
+  expiresAt           Float       @map("expires_at")
+  createdAt           Float       @map("created_at")
+
+  @@index([clientId])
+  @@index([ownerId])
+  @@index([expiresAt])
+  @@map("oauth_auth_code")
+}
+
+model OAuthToken {
+  id               String      @id
+  clientId         String      @map("client_id")
+  client           OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  ownerId          String      @map("owner_id")
+  owner            User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  accessTokenHash  String      @unique @map("access_token_hash")
+  refreshTokenHash String      @unique @map("refresh_token_hash")
+  scope            String      @default("mcp")
+  resource         String?
+  accessExpiresAt  Float       @map("access_expires_at")
+  refreshExpiresAt Float       @map("refresh_expires_at")
+  lastUsedAt       Float?      @map("last_used_at")
+  createdAt        Float       @map("created_at")
+
+  @@index([ownerId, clientId])
+  @@index([refreshExpiresAt])
+  @@map("oauth_token")
 }
 
 model SystemMeta {

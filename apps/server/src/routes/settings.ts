@@ -15,6 +15,7 @@ import { prisma } from "../db.js";
 import { statusError } from "../lib/errors.js";
 import { createMcpToken, listMcpTokens, revokeMcpToken } from "../mcp-tokens.js";
 import { requireAuth, type AppEnv } from "../middleware/auth.js";
+import { listAuthorizedOAuthApps, revokeAuthorizedOAuthApp } from "../services/oauth.js";
 
 export const settingsRoutes = new Hono<AppEnv>();
 
@@ -328,4 +329,16 @@ settingsRoutes.delete("/mcp-tokens/:id", async (c) => {
   const ownerId = c.get("ownerId");
   const deleted = await revokeMcpToken(ownerId, c.req.param("id"));
   return c.json({ deleted });
+});
+
+// Authorized OAuth 2.1 MCP Clients
+settingsRoutes.get("/oauth-apps", async (c) => {
+  const ownerId = c.get("ownerId");
+  return c.json({ apps: await listAuthorizedOAuthApps(ownerId) });
+});
+
+settingsRoutes.delete("/oauth-apps/:clientId", async (c) => {
+  const ownerId = c.get("ownerId");
+  const revoked = await revokeAuthorizedOAuthApp(ownerId, c.req.param("clientId"));
+  return c.json({ revoked });
 });

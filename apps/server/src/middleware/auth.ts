@@ -1,6 +1,13 @@
 import { createMiddleware } from "hono/factory";
 import { auth, type AuthSession, type AuthUser } from "../auth.js";
 import { verifyMcpToken } from "../mcp-tokens.js";
+import {
+  buildProtectedResourceMetadataUrl,
+  DEFAULT_OAUTH_SCOPE,
+  MCP_REALM,
+  resolveRequestOrigin,
+  verifyOAuthAccessToken,
+} from "../services/oauth.js";
 
 export type AppEnv = {
   Variables: {
@@ -25,25 +32,50 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
-export async function resolveOwnerIdFromAuthOrMcpToken(headers: Headers): Promise<string | null> {
+export async function resolveAuthOrMcpToken(
+  headers: Headers,
+): Promise<{ ownerId: string | null; hadBearerToken: boolean }> {
   const authHeader = headers.get("authorization") ?? "";
   const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
   const rawToken = bearerMatch?.[1]?.trim() || headers.get("x-api-key")?.trim() || "";
 
   if (rawToken) {
-    const verified = await verifyMcpToken(rawToken);
-    return verified?.ownerId ?? null;
+    const staticToken = await verifyMcpToken(rawToken);
+    if (staticToken) {
+      return { ownerId: staticToken.ownerId, hadBearerToken: true };
+    }
+    const oauthToken = await verifyOAuthAccessToken(rawToken);
+    if (oauthToken) {
+      return { ownerId: oauthToken.ownerId, hadBearerToken: true };
+    }
+    return { ownerId: null, hadBearerToken: true };
   }
 
   const session = await auth.api.getSession({ headers });
-  return session?.user?.id ?? null;
+  return { ownerId: session?.user?.id ?? null, hadBearerToken: false };
+}
+
+export async function resolveOwnerIdFromAuthOrMcpToken(headers: Headers): Promise<string | null> {
+  const resolved = await resolveAuthOrMcpToken(headers);
+  return resolved.ownerId;
 }
 
 export function createRequireAuthOrMcpToken(options?: { jsonRpcError?: boolean }) {
   return createMiddleware<AppEnv>(async (c, next) => {
-    const ownerId = await resolveOwnerIdFromAuthOrMcpToken(c.req.raw.headers);
+    const { ownerId, hadBearerToken } = await resolveAuthOrMcpToken(c.req.raw.headers);
     if (!ownerId) {
       if (options?.jsonRpcError) {
+        const origin = resolveRequestOrigin(c.req.raw);
+        const resourceMetadata = buildProtectedResourceMetadataUrl(origin);
+        const challengeParts = [
+          `Bearer realm="${MCP_REALM}"`,
+          `resource_metadata="${resourceMetadata}"`,
+          `scope="${DEFAULT_OAUTH_SCOPE}"`,
+        ];
+        if (hadBearerToken) {
+          challengeParts.push('error="invalid_token"');
+        }
+        c.header("WWW-Authenticate", challengeParts.join(", "));
         return c.json(
           {
             jsonrpc: "2.0",
@@ -53,7 +85,10 @@ export function createRequireAuthOrMcpToken(options?: { jsonRpcError?: boolean }
           401,
         );
       }
-      c.header("WWW-Authenticate", "Bearer");
+      c.header(
+        "WWW-Authenticate",
+        hadBearerToken ? 'Bearer error="invalid_token"' : "Bearer",
+      );
       return c.json({ error: "OpenAPI / MCP Token 无效或未配置" }, 401);
     }
 

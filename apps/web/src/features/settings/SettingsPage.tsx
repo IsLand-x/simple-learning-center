@@ -31,6 +31,7 @@ import {
   useAiProvidersQuery,
   useCosStorageConfigQuery,
   useMcpTokensQuery,
+  useOAuthAppsQuery,
   usePreferencesQuery,
   useUpdatePreferencesMutation,
   useWebSearchConfigQuery,
@@ -72,6 +73,7 @@ export function SettingsPage() {
   const webSearchQuery = useWebSearchConfigQuery();
   const cosQuery = useCosStorageConfigQuery();
   const mcpTokensQuery = useMcpTokensQuery();
+  const oauthAppsQuery = useOAuthAppsQuery();
   const versionQuery = useQuery({
     queryKey: queryKeys.systemVersion,
     queryFn: () => api.getSystemVersion(),
@@ -235,6 +237,15 @@ export function SettingsPage() {
       void qc.invalidateQueries({ queryKey: queryKeys.mcpTokens });
       toast.success("已吊销 Token");
     },
+  });
+
+  const revokeOAuthAppMutation = useMutation({
+    mutationFn: (clientId: string) => api.revokeOAuthApp(clientId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.oauthApps });
+      toast.success("已撤销该 OAuth 应用授权");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "撤销授权失败"),
   });
 
   const handleChangePassword = async () => {
@@ -624,93 +635,152 @@ export function SettingsPage() {
 
             {/* MCP & OpenAPI */}
             {section === "mcp" && (
-              <section className="space-y-5">
-                <div className="border-b border-border/60 pb-3">
-                  <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-                    OpenAPI 与 MCP Server 接入
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    MCP 端点：
-                    <code className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-foreground">
-                      {window.location.origin}/api/openapi/mcp
-                    </code>
-                    {" · "}EPUB 导入：
-                    <code className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-foreground">
-                      POST /api/openapi/v1/books
-                    </code>
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Input
-                    value={newTokenName}
-                    onChange={(e) => setNewTokenName(e.target.value)}
-                    placeholder="Token 备注名称（如 Claude Desktop）"
-                    className="sm:max-w-xs"
-                  />
-                  <Button
-                    variant="accent"
-                    size="sm"
-                    disabled={!newTokenName.trim() || createMcpTokenMutation.isPending}
-                    onClick={() => createMcpTokenMutation.mutate(newTokenName.trim())}
-                  >
-                    生成 Token
-                  </Button>
-                </div>
-
-                {createdTokenSecret && (
-                  <div className="space-y-2 rounded-r-md border-l-2 border-editorial-amber bg-editorial-amber-soft/50 px-3.5 py-3">
-                    <p className="text-xs font-medium text-foreground">
-                      新 Token 仅展示一次，请立即复制保存：
+              <div className="space-y-10">
+                <section className="space-y-5">
+                  <div className="border-b border-border/60 pb-3">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                      OpenAPI 与 MCP Server 接入
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      MCP 端点（支持 OAuth 2.1 自动发现与一键登录授权，兼容 Google Gemini / Claude /
+                      ChatGPT / Cursor）：
+                      <code className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-foreground">
+                        {window.location.origin}/api/openapi/mcp
+                      </code>
+                      {" · "}EPUB 导入：
+                      <code className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-foreground">
+                        POST /api/openapi/v1/books
+                      </code>
                     </p>
-                    <div className="flex items-center gap-2">
-                      <Input readOnly value={createdTokenSecret} className="font-mono text-xs" />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(createdTokenSecret);
-                          toast.success("已复制 Token");
-                        }}
-                      >
-                        <Copy className="size-3.5" />
-                        复制
-                      </Button>
-                    </div>
                   </div>
-                )}
 
-                <div className="divide-y divide-border/55 border-t border-border/55">
-                  {(mcpTokensQuery.data ?? []).length === 0 ? (
-                    <p className="py-8 text-center text-xs text-muted-foreground">
-                      暂无已创建的访问令牌
-                    </p>
-                  ) : (
-                    (mcpTokensQuery.data ?? []).map((t) => (
-                      <div key={t.id} className="flex items-center justify-between gap-2 py-3.5">
-                        <div className="min-w-0">
-                          <p className="text-[14px] font-medium text-foreground">{t.name}</p>
-                          <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                            {t.tokenPrefix}
-                            {t.lastUsedAt
-                              ? ` · 最近使用 ${new Date(t.lastUsedAt).toLocaleString("zh-CN")}`
-                              : " · 尚未使用"}
-                          </p>
-                        </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      value={newTokenName}
+                      onChange={(e) => setNewTokenName(e.target.value)}
+                      placeholder="Token 备注名称（如 Claude Desktop）"
+                      className="sm:max-w-xs"
+                    />
+                    <Button
+                      variant="accent"
+                      size="sm"
+                      disabled={!newTokenName.trim() || createMcpTokenMutation.isPending}
+                      onClick={() => createMcpTokenMutation.mutate(newTokenName.trim())}
+                    >
+                      生成 Token
+                    </Button>
+                  </div>
+
+                  {createdTokenSecret && (
+                    <div className="space-y-2 rounded-r-md border-l-2 border-editorial-amber bg-editorial-amber-soft/50 px-3.5 py-3">
+                      <p className="text-xs font-medium text-foreground">
+                        新 Token 仅展示一次，请立即复制保存：
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Input readOnly value={createdTokenSecret} className="font-mono text-xs" />
                         <Button
-                          variant="ghost"
-                          size="xs"
-                          className="text-muted-foreground hover:text-destructive"
-                          onClick={() => revokeMcpTokenMutation.mutate(t.id)}
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(createdTokenSecret);
+                            toast.success("已复制 Token");
+                          }}
                         >
-                          <Trash2 className="size-3.5" />
-                          吊销
+                          <Copy className="size-3.5" />
+                          复制
                         </Button>
                       </div>
-                    ))
+                    </div>
                   )}
-                </div>
-              </section>
+
+                  <div className="divide-y divide-border/55 border-t border-border/55">
+                    {(mcpTokensQuery.data ?? []).length === 0 ? (
+                      <p className="py-8 text-center text-xs text-muted-foreground">
+                        暂无已创建的静态访问令牌
+                      </p>
+                    ) : (
+                      (mcpTokensQuery.data ?? []).map((t) => (
+                        <div key={t.id} className="flex items-center justify-between gap-2 py-3.5">
+                          <div className="min-w-0">
+                            <p className="text-[14px] font-medium text-foreground">{t.name}</p>
+                            <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                              {t.tokenPrefix}
+                              {t.lastUsedAt
+                                ? ` · 最近使用 ${new Date(t.lastUsedAt).toLocaleString("zh-CN")}`
+                                : " · 尚未使用"}
+                            </p>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => revokeMcpTokenMutation.mutate(t.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            吊销
+                          </Button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+
+                <section className="space-y-4">
+                  <div className="border-b border-border/60 pb-3">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
+                      已授权的 OAuth 应用
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      通过 OAuth 2.1 动态注册并完成登录授权的远程 MCP 客户端
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-border/55">
+                    {(oauthAppsQuery.data ?? []).length === 0 ? (
+                      <p className="py-8 text-center text-xs text-muted-foreground">
+                        暂无已授权的 OAuth 应用
+                      </p>
+                    ) : (
+                      (oauthAppsQuery.data ?? []).map((app) => (
+                        <div
+                          key={app.clientId}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[14px] font-medium text-foreground">
+                                {app.clientName}
+                              </span>
+                              <span className="rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                {app.scope}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                              {app.redirectUris[0] ?? app.clientId}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              授权于 {new Date(app.createdAt).toLocaleString("zh-CN")}
+                              {app.lastUsedAt
+                                ? ` · 最近使用 ${new Date(app.lastUsedAt).toLocaleString("zh-CN")}`
+                                : " · 尚未使用"}
+                            </p>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            disabled={revokeOAuthAppMutation.isPending}
+                            className="shrink-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => revokeOAuthAppMutation.mutate(app.clientId)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            撤销授权
+                          </Button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </div>
             )}
 
             {/* Account & System */}

@@ -18,6 +18,7 @@ export const queryKeys = {
   webSearch: ["settings", "web-search"] as const,
   cosStorage: ["settings", "storage", "cos"] as const,
   mcpTokens: ["settings", "mcp-tokens"] as const,
+  oauthApps: ["settings", "oauth-apps"] as const,
   systemVersion: ["system", "version"] as const,
 };
 
@@ -144,5 +145,12 @@ export function useMcpTokensQuery() {
   return useQuery({
     queryKey: queryKeys.mcpTokens,
     queryFn: () => api.listMcpTokens(),
+  });
+}
+
+export function useOAuthAppsQuery() {
+  return useQuery({
+    queryKey: queryKeys.oauthApps,
+    queryFn: () => api.listOAuthApps(),
   });
 }

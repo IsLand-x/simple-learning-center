@@ -15,6 +15,7 @@ import { bookListsRoutes } from "./routes/book-lists.js";
 import { booksRoutes } from "./routes/books.js";
 import { conversationsRoutes } from "./routes/conversations.js";
 import { highlightsRoutes } from "./routes/highlights.js";
+import { oauthRoutes, wellKnownRoutes } from "./routes/oauth.js";
 import { openApiRoutes } from "./routes/openapi.js";
 import { readingRoutes } from "./routes/reading.js";
 import { settingsRoutes } from "./routes/settings.js";
@@ -25,16 +26,73 @@ export const app = new Hono<AppEnv>();
 
 app.use("*", logger());
 app.use("*", secureHeaders());
+
+// Public CORS for OAuth discovery & token/DCR/revocation endpoints
 app.use(
-  "/api/*",
+  "/.well-known/*",
   cors({
-    origin: (origin) => (origin && isAllowedOrigin(origin) ? origin : null),
-    allowHeaders: ["Content-Type", "Authorization", "x-api-key", "Mcp-Session-Id"],
-    exposeHeaders: ["Mcp-Session-Id"],
-    allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    credentials: true,
+    origin: "*",
+    allowMethods: ["GET", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization", "MCP-Protocol-Version"],
   }),
 );
+
+const publicOAuthCors = cors({
+  origin: "*",
+  allowMethods: ["POST", "OPTIONS"],
+  allowHeaders: ["Content-Type", "Authorization"],
+});
+app.use("/api/oauth/register", publicOAuthCors);
+app.use("/api/oauth/token", publicOAuthCors);
+app.use("/api/oauth/revoke", publicOAuthCors);
+
+// Hybrid CORS for MCP endpoint: trusted origins get credentials, external origins get wildcard *
+app.use("/api/openapi/mcp", async (c, next) => {
+  const origin = c.req.header("origin");
+  if (origin && isAllowedOrigin(origin)) {
+    c.header("Access-Control-Allow-Origin", origin);
+    c.header("Access-Control-Allow-Credentials", "true");
+    c.header("Vary", "Origin");
+  } else {
+    c.header("Access-Control-Allow-Origin", "*");
+  }
+  c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  c.header(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, x-api-key, Mcp-Session-Id, MCP-Protocol-Version",
+  );
+  c.header("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id");
+  if (c.req.method === "OPTIONS") {
+    return c.body(null, 204);
+  }
+  await next();
+});
+
+const defaultApiCors = cors({
+  origin: (origin) => (origin && isAllowedOrigin(origin) ? origin : null),
+  allowHeaders: ["Content-Type", "Authorization", "x-api-key", "Mcp-Session-Id"],
+  exposeHeaders: ["Mcp-Session-Id"],
+  allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+  credentials: true,
+});
+
+const CUSTOM_CORS_PATHS = new Set([
+  "/api/openapi/mcp",
+  "/api/oauth/register",
+  "/api/oauth/token",
+  "/api/oauth/revoke",
+]);
+
+app.use("/api/*", async (c, next) => {
+  if (CUSTOM_CORS_PATHS.has(c.req.path)) {
+    await next();
+    return;
+  }
+  return defaultApiCors(c, next);
+});
+
+// OAuth 2.1 discovery metadata (RFC 9728 / RFC 8414 / OIDC fallback)
+app.route("/.well-known", wellKnownRoutes);
 
 // Health endpoint for Docker / reverse proxy liveness probes
 app.get("/api/health", (c) => c.json({ status: "ok" }));
@@ -50,6 +108,9 @@ app.all("/api/auth/sign-up/*", rejectSignUp);
 
 // Better Auth routes (sign-in, sign-out, get-session, change-password)
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+// OAuth 2.1 authorization, DCR, token & revocation endpoints
+app.route("/api/oauth", oauthRoutes);
 
 // OpenAPI & MCP routes (Bearer token or session)
 app.route("/api/openapi", openApiRoutes);
@@ -100,7 +161,7 @@ if (env.WEB_DIST_DIR && existsSync(env.WEB_DIST_DIR)) {
   if (indexHtml) {
     app.get("*", (c) => {
       const pathname = new URL(c.req.url).pathname;
-      if (pathname.startsWith("/api/")) {
+      if (pathname.startsWith("/api/") || pathname.startsWith("/.well-known/")) {
         return c.notFound();
       }
       c.header("Cache-Control", "no-cache");

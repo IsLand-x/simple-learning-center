@@ -20,6 +20,9 @@ import type {
   HighlightItem,
   McpTokenCreated,
   McpTokenItem,
+  OAuthAuthorizedAppItem,
+  OAuthConsentDecisionInput,
+  OAuthConsentInfo,
   ReadingSession,
   SaveAiProviderInput,
   SaveCosStorageConfigInput,
@@ -47,6 +50,34 @@ export class ApiError extends Error {
   }
 }
 
+function extractErrorMessage(errBody: unknown, fallback: string): string {
+  if (!errBody || typeof errBody !== "object") return fallback;
+  const body = errBody as Record<string, unknown>;
+
+  if (typeof body.error_description === "string" && body.error_description.trim()) {
+    return body.error_description;
+  }
+  if (typeof body.error === "string" && body.error.trim()) {
+    return body.error;
+  }
+  if (body.error && typeof body.error === "object") {
+    const errObj = body.error as Record<string, unknown>;
+    if (Array.isArray(errObj.issues) && errObj.issues.length > 0) {
+      const first = errObj.issues[0] as { path?: unknown[]; message?: unknown };
+      const msg = typeof first?.message === "string" ? first.message : "";
+      const path = Array.isArray(first?.path) ? first.path.map(String).join(".") : "";
+      if (msg) return path ? `${path}: ${msg}` : msg;
+    }
+    if (typeof errObj.message === "string" && errObj.message.trim()) {
+      return errObj.message;
+    }
+  }
+  if (typeof body.message === "string" && body.message.trim()) {
+    return body.message;
+  }
+  return fallback;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: "include",
@@ -60,8 +91,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let message = `请求失败 (${res.status})`;
     try {
-      const errBody = (await res.json()) as { error?: string; message?: string };
-      message = errBody.error ?? errBody.message ?? message;
+      const errBody: unknown = await res.json();
+      message = extractErrorMessage(errBody, message);
     } catch {
       // ignore non-json
     }
@@ -458,6 +489,22 @@ export const api = {
   },
   async revokeMcpToken(id: string): Promise<void> {
     await request(`/api/settings/mcp-tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  async listOAuthApps(): Promise<OAuthAuthorizedAppItem[]> {
+    const data = await request<{ apps: OAuthAuthorizedAppItem[] }>("/api/settings/oauth-apps");
+    return data.apps;
+  },
+  async revokeOAuthApp(clientId: string): Promise<void> {
+    await request(`/api/settings/oauth-apps/${encodeURIComponent(clientId)}`, { method: "DELETE" });
+  },
+  async getOAuthConsentInfo(search: string): Promise<OAuthConsentInfo> {
+    return request(`/api/oauth/authorize/info${search}`);
+  },
+  async submitOAuthConsent(input: OAuthConsentDecisionInput): Promise<{ redirectTo: string }> {
+    return request("/api/oauth/authorize", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
   async getSystemVersion(): Promise<SystemVersionInfo> {
     const data = await request<{ versionInfo: SystemVersionInfo }>("/api/system/version");

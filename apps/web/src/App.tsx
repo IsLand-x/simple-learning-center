@@ -1,14 +1,18 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { LoginPage } from "@/features/auth/LoginPage";
+import { LoginPage, resolveSafeNextPath } from "@/features/auth/LoginPage";
 import { ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { resolveTheme, useUiStore } from "@/stores/ui-store";
+
+const OAuthAuthorizePage = lazy(() =>
+  import("@/features/auth/OAuthAuthorizePage").then((m) => ({ default: m.OAuthAuthorizePage })),
+);
 
 const LibraryPage = lazy(() =>
   import("@/features/library/LibraryPage").then((m) => ({ default: m.LibraryPage })),
@@ -37,7 +41,11 @@ function handleUnauthorizedError(err: unknown) {
   }
   redirectingForAuth = true;
   queryClient.clear();
-  window.location.replace("/login");
+  const next =
+    window.location.pathname === "/oauth/authorize"
+      ? `?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`
+      : "";
+  window.location.replace(`/login${next}`);
 }
 
 const queryClient = new QueryClient({
@@ -114,8 +122,11 @@ function ProtectedShell({ children }: { children: ReactNode }) {
 
 function LoginRoute() {
   const { data: session, isPending } = authClient.useSession();
+  const [searchParams] = useSearchParams();
   if (isPending) return null;
-  if (session?.user) return <Navigate to="/" replace />;
+  if (session?.user) {
+    return <Navigate to={resolveSafeNextPath(searchParams.get("next"))} replace />;
+  }
   return <LoginPage />;
 }
 
@@ -129,6 +140,14 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginRoute />} />
+            <Route
+              path="/oauth/authorize"
+              element={
+                <Suspense fallback={<PageFallback />}>
+                  <OAuthAuthorizePage />
+                </Suspense>
+              }
+            />
             <Route
               path="/share/:token"
               element={
