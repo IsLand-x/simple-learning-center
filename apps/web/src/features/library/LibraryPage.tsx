@@ -80,14 +80,6 @@ export function LibraryPage() {
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const cycleTheme = useUiStore((s) => s.cycleTheme);
 
-  // Pre-warm ReaderPage lazy bundle during idle time so opening books feels snappy
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void import("@/features/reader/ReaderPage");
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   const handleSignOut = async () => {
     try {
       await authClient.signOut();
@@ -152,6 +144,28 @@ export function LibraryPage() {
   const booksQuery = useBooksQuery();
   const bookListsQuery = useBookListsQuery();
   const trashQuery = useTrashBooksQuery(tab === "trash");
+
+  // Pre-warm ReaderPage lazy bundle only after shelf data is ready and the browser is idle,
+  // avoiding bandwidth contention with /api/books and visible book covers on initial load.
+  useEffect(() => {
+    if (!booksQuery.isSuccess) return;
+    let cancelled = false;
+    const trigger = () => {
+      if (!cancelled) void import("@/features/reader/ReaderPage");
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(trigger, { timeout: 3500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(idleId);
+      };
+    }
+    const timer = window.setTimeout(trigger, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [booksQuery.isSuccess]);
 
   const books = booksQuery.data ?? [];
   const bookLists = bookListsQuery.data ?? [];

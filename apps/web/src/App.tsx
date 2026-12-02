@@ -10,19 +10,20 @@ import { ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { resolveTheme, useUiStore } from "@/stores/ui-store";
 
+const loadLibraryPage = () =>
+  import("@/features/library/LibraryPage").then((m) => ({ default: m.LibraryPage }));
+const loadReaderPage = () =>
+  import("@/features/reader/ReaderPage").then((m) => ({ default: m.ReaderPage }));
+const loadSettingsPage = () =>
+  import("@/features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage }));
+
 const OAuthAuthorizePage = lazy(() =>
   import("@/features/auth/OAuthAuthorizePage").then((m) => ({ default: m.OAuthAuthorizePage })),
 );
 
-const LibraryPage = lazy(() =>
-  import("@/features/library/LibraryPage").then((m) => ({ default: m.LibraryPage })),
-);
-const ReaderPage = lazy(() =>
-  import("@/features/reader/ReaderPage").then((m) => ({ default: m.ReaderPage })),
-);
-const SettingsPage = lazy(() =>
-  import("@/features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
-);
+const LibraryPage = lazy(loadLibraryPage);
+const ReaderPage = lazy(loadReaderPage);
+const SettingsPage = lazy(loadSettingsPage);
 const BookSharePage = lazy(() =>
   import("@/features/share/BookSharePage").then((m) => ({ default: m.BookSharePage })),
 );
@@ -98,8 +99,20 @@ function PageFallback() {
   );
 }
 
-function ProtectedShell({ children }: { children: ReactNode }) {
+function ProtectedShell({
+  children,
+  preload,
+}: {
+  children: ReactNode;
+  preload?: () => Promise<unknown>;
+}) {
   const { data: session, isPending } = authClient.useSession();
+
+  // Start loading the route's lazy JS chunk in parallel with session verification
+  // so authenticated refreshes don't pay an extra waterfall round-trip.
+  useEffect(() => {
+    if (preload) void preload();
+  }, [preload]);
 
   if (isPending) {
     return (
@@ -159,7 +172,7 @@ export function App() {
             <Route
               path="/"
               element={
-                <ProtectedShell>
+                <ProtectedShell preload={loadLibraryPage}>
                   <LibraryPage />
                 </ProtectedShell>
               }
@@ -167,7 +180,7 @@ export function App() {
             <Route
               path="/books/:bookId"
               element={
-                <ProtectedShell>
+                <ProtectedShell preload={loadReaderPage}>
                   <ReaderPage />
                 </ProtectedShell>
               }
@@ -175,7 +188,7 @@ export function App() {
             <Route
               path="/settings"
               element={
-                <ProtectedShell>
+                <ProtectedShell preload={loadSettingsPage}>
                   <SettingsPage />
                 </ProtectedShell>
               }

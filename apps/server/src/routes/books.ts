@@ -21,7 +21,7 @@ import {
   knowledgeMapDirectoryPath,
 } from "../lib/files.js";
 import { requireAuth, type AppEnv } from "../middleware/auth.js";
-import { importEpubFromStream, serializeBookRow } from "../services/epub.js";
+import { BOOK_LIST_SELECT, importEpubFromStream, serializeBookRow } from "../services/epub.js";
 import { readBookSearchIndex, saveBookSearchIndex, searchBookContent } from "../services/search.js";
 
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -48,6 +48,7 @@ booksRoutes.get("/", async (c) => {
   const rows = await prisma.book.findMany({
     where: { ownerId, deletedAt: null },
     orderBy: [{ pinnedAt: "desc" }, { updatedAt: "desc" }],
+    select: BOOK_LIST_SELECT,
   });
   return c.json({ books: rows.map(serializeBookRow) });
 });
@@ -58,6 +59,7 @@ booksRoutes.get("/trash", async (c) => {
   const rows = await prisma.book.findMany({
     where: { ownerId, deletedAt: { not: null } },
     orderBy: { deletedAt: "desc" },
+    select: BOOK_LIST_SELECT,
   });
   return c.json({ books: rows.map(serializeBookRow) });
 });

@@ -192,6 +192,26 @@ export async function readEpubMetadata(filePath: string): Promise<{
   }
 }
 
+export const BOOK_LIST_SELECT = {
+  id: true,
+  kind: true,
+  title: true,
+  author: true,
+  fileName: true,
+  fileSize: true,
+  createdAt: true,
+  updatedAt: true,
+  pinnedAt: true,
+  archivedAt: true,
+  progress: true,
+  currentCfi: true,
+  currentChapter: true,
+  currentPage: true,
+  totalPages: true,
+  locationUpdatedAt: true,
+  deletedAt: true,
+} as const;
+
 export function serializeBookRow(row: {
   id: string;
   kind: string;
@@ -199,7 +219,7 @@ export function serializeBookRow(row: {
   author: string;
   fileName: string;
   fileSize: number;
-  coverDataUrl: string | null;
+  coverDataUrl?: string | null;
   createdAt: number;
   updatedAt: number;
   pinnedAt: number | null;
@@ -210,15 +230,17 @@ export function serializeBookRow(row: {
   currentPage: number | null;
   totalPages: number | null;
   locationUpdatedAt: number | null;
-  tocJson: string;
+  tocJson?: string | null;
   deletedAt: number | null;
 }): BookItem {
   let toc: TocItem[] = [];
-  try {
-    const parsed = JSON.parse(row.tocJson);
-    if (Array.isArray(parsed)) toc = parsed as TocItem[];
-  } catch {
-    toc = [];
+  if (row.tocJson) {
+    try {
+      const parsed = JSON.parse(row.tocJson);
+      if (Array.isArray(parsed)) toc = parsed as TocItem[];
+    } catch {
+      toc = [];
+    }
   }
   return {
     id: row.id,
@@ -228,7 +250,7 @@ export function serializeBookRow(row: {
     fileName: row.fileName,
     fileSize: row.fileSize,
     coverUrl: row.kind === "epub" ? `/api/books/${encodeURIComponent(row.id)}/cover` : null,
-    coverDataUrl: row.coverDataUrl,
+    coverDataUrl: row.coverDataUrl ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     pinnedAt: row.pinnedAt,
@@ -276,7 +298,7 @@ export async function importEpubFromStream(
         author,
         fileName,
         fileSize: fileStat.size,
-        coverDataUrl: metadata.coverDataUrl ?? null,
+        coverDataUrl: null,
         createdAt: now,
         updatedAt: now,
         progress: 0,
